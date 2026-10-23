@@ -394,7 +394,7 @@ export default function SalesPage() {
       subtotal: sale.contractValue,
       fees: [],
       total: sale.contractValue,
-      status: sale.status === 'COMPLETED' ? 'completed' : sale.status === 'CANCELLED' ? 'cancelled' : 'pending',
+      status: sale.status === 'COMPLETED' ? 'completed' : sale.status === 'CANCELLED' ? 'cancelled' : sale.status === 'IN_PROGRESS' ? 'in_progress' : 'pending',
       notes: sale.notes || undefined,
       ...(sale.paymentPlan === 'INSTALLMENT' ? {
         paymentHistory: sale.payments.map(p => ({

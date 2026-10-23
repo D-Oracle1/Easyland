@@ -167,6 +167,7 @@ export default function ClientPropertiesPage() {
         total: contractValue,
         status: sale.status === 'COMPLETED' ? 'completed'
           : sale.status === 'CANCELLED' ? 'cancelled'
+          : sale.status === 'IN_PROGRESS' ? 'in_progress'
           : sale.status === 'PENDING' ? 'pending'
           : 'paid',
         ...(isInstallment ? {

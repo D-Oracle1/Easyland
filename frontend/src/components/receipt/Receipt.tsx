@@ -23,7 +23,7 @@ export interface ReceiptData {
   fees?: { label: string; amount: number }[];
   total: number;
   // Status
-  status: 'paid' | 'pending' | 'completed' | 'cancelled';
+  status: 'paid' | 'pending' | 'in_progress' | 'completed' | 'cancelled';
   // Payment history (installment sales)
   paymentHistory?: {
     number: number;
@@ -104,6 +104,7 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(
     const getStatusText = (status: string) => {
       switch (status) {
         case 'paid':
+        case 'in_progress':
         case 'completed': return 'APPROVED PURCHASE';
         case 'pending':   return 'PENDING APPROVAL';
         case 'cancelled': return 'CANCELLED';
@@ -114,6 +115,7 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(
     const getStatusColor = (status: string) => {
       switch (status) {
         case 'paid':
+        case 'in_progress':
         case 'completed': return '#b91c1c';  // bold red
         case 'pending':   return '#d97706';  // amber
         case 'cancelled': return '#6b7280';  // gray
@@ -125,6 +127,7 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(
       switch (status) {
         case 'paid':
         case 'completed': return 'COMPLETE';
+        case 'in_progress': return 'PART PAYMENT';
         case 'pending':   return 'PENDING';
         case 'cancelled': return 'CANCELLED';
         default:          return status.toUpperCase();

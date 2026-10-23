@@ -232,7 +232,7 @@ export default function RealtorSalesPage() {
       subtotal: sale.amount,
       fees: [],
       total: sale.amount,
-      status: sale.status === 'COMPLETED' ? 'completed' : sale.status === 'CANCELLED' ? 'cancelled' : sale.status === 'IN_PROGRESS' ? 'pending' : 'pending',
+      status: sale.status === 'COMPLETED' ? 'completed' : sale.status === 'CANCELLED' ? 'cancelled' : sale.status === 'IN_PROGRESS' ? 'in_progress' : 'pending',
       ...(sale.paymentPlan === 'INSTALLMENT' ? {
         paymentHistory: sale.payments.map(p => ({
           number: p.number,
