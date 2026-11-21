@@ -16,6 +16,41 @@ export class PayrollService {
   private readonly DEFAULT_TAX_RATE = 0.075; // fallback 7.5% PAYE
   private readonly DEFAULT_PENSION_RATE = 0.08; // fallback 8% Pension
 
+  /** Payslip allowance line that carries commission from staff personal sales. */
+  static readonly COMMISSION_KEY = 'Sales Commission';
+
+  /** Unpaid staff commission earned on or before the period end (cancelled sales excluded). */
+  private async findUnpaidCommissions(staffProfileId: string, periodEnd: Date) {
+    const endOfPeriod = new Date(periodEnd);
+    endOfPeriod.setUTCHours(23, 59, 59, 999);
+    return this.prisma.staffCommission.findMany({
+      where: {
+        staffProfileId,
+        payrollRecordId: null,
+        earnedAt: { lte: endOfPeriod },
+        sale: { status: { not: 'CANCELLED' } },
+      },
+      select: { id: true, amount: true },
+    });
+  }
+
+  /** Total commission already placed on this payroll record. */
+  private async linkedCommissionTotal(payrollRecordId: string): Promise<number> {
+    const agg = await this.prisma.staffCommission.aggregate({
+      where: { payrollRecordId },
+      _sum: { amount: true },
+    });
+    return Number(agg._sum.amount ?? 0);
+  }
+
+  /** Set (or clear) the Sales Commission line in an allowances map. */
+  private withCommission(allowances: Record<string, number>, commission: number) {
+    const next = { ...allowances };
+    delete next[PayrollService.COMMISSION_KEY];
+    if (commission > 0) next[PayrollService.COMMISSION_KEY] = commission;
+    return next;
+  }
+
   async generate(dto: GeneratePayrollDto) {
     const periodStart = new Date(dto.periodStart);
     const periodEnd = new Date(dto.periodEnd);
@@ -75,8 +110,13 @@ export class PayrollService {
       const totalOvertime = attendance.reduce((sum, a) => sum + (a.overtime || 0), 0);
       const overtimeAmount = (Number(staff.baseSalary) / 160) * totalOvertime * 1.5; // 1.5x rate for overtime
 
+      // Commission from the staff member's own sales, not yet paid
+      const commissions = await this.findUnpaidCommissions(staff.id, periodEnd);
+      const commissionTotal = commissions.reduce((sum, c) => sum + Number(c.amount), 0);
+      const allowances = this.withCommission({}, commissionTotal);
+
       // Calculate deductions using settings-configured rates
-      const grossPay = Number(staff.baseSalary) + overtimeAmount;
+      const grossPay = Number(staff.baseSalary) + overtimeAmount + commissionTotal;
       const tax = grossPay * TAX_RATE;
       const pension = grossPay * PENSION_RATE;
       const totalDeductions = tax + pension;
@@ -90,6 +130,7 @@ export class PayrollService {
           baseSalary: staff.baseSalary,
           overtime: overtimeAmount,
           bonus: 0,
+          ...(commissionTotal > 0 ? { allowances } : {}),
           grossPay,
           tax,
           pension,
@@ -111,6 +152,13 @@ export class PayrollService {
           },
         },
       });
+
+      if (commissions.length > 0) {
+        await this.prisma.staffCommission.updateMany({
+          where: { id: { in: commissions.map((c) => c.id) }, payrollRecordId: null },
+          data: { payrollRecordId: payroll.id },
+        });
+      }
 
       payrollRecords.push(payroll);
     }
@@ -211,7 +259,11 @@ export class PayrollService {
     // Recalculate totals
     const overtime = dto.overtime ?? Number(record.overtime);
     const bonus = dto.bonus ?? Number(record.bonus);
-    const allowances = dto.allowances || (record.allowances as Record<string, number>) || {};
+    // The Sales Commission line always reflects the commission linked to this payslip
+    const allowances = this.withCommission(
+      dto.allowances || (record.allowances as Record<string, number>) || {},
+      await this.linkedCommissionTotal(id),
+    );
     const otherDeductions = dto.otherDeductions || (record.otherDeductions as Record<string, number>) || {};
 
     const totalAllowances = Object.values(allowances).reduce((sum, val) => sum + val, 0);
@@ -314,6 +366,20 @@ export class PayrollService {
           : Number(config.amount);
       allowances[config.name] = value;
       totalAllowances += value;
+    }
+
+    // Pick up staff commission earned since this payslip was generated
+    const newCommissions = await this.findUnpaidCommissions(record.staffProfileId, record.periodEnd);
+    if (newCommissions.length > 0) {
+      await this.prisma.staffCommission.updateMany({
+        where: { id: { in: newCommissions.map((c) => c.id) }, payrollRecordId: null },
+        data: { payrollRecordId: record.id },
+      });
+    }
+    const commissionTotal = await this.linkedCommissionTotal(record.id);
+    if (commissionTotal > 0) {
+      allowances[PayrollService.COMMISSION_KEY] = commissionTotal;
+      totalAllowances += commissionTotal;
     }
 
     const otherDeductions: Record<string, number> = penaltyTotal > 0 ? penaltyBreakdown : {};

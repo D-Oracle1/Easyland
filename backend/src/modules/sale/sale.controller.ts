@@ -76,13 +76,28 @@ export class SaleController {
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
   ) {
-    // REALTOR must always be scoped to their own profile — ignore any supplied realtorId
-    if (role === 'REALTOR') {
-      const realtor = await this.prisma.realtorProfile.findUnique({ where: { userId } });
-      realtorId = realtor?.id;
-    }
     const parsedPage = page !== undefined && !isNaN(Number(page)) ? Number(page) : undefined;
     const parsedLimit = limit !== undefined && !isNaN(Number(limit)) ? Number(limit) : undefined;
+    const empty = {
+      data: [],
+      meta: { page: parsedPage ?? 1, limit: parsedLimit ?? 20, total: 0, totalPages: 0 },
+    };
+
+    // Non-management roles only ever see their own sales; ignore supplied ids.
+    let ownerUserId: string | undefined;
+    if (role === 'REALTOR') {
+      const realtor = await this.prisma.realtorProfile.findUnique({ where: { userId } });
+      if (!realtor) return empty;
+      realtorId = realtor.id;
+    } else if (role === 'CLIENT') {
+      const client = await this.prisma.clientProfile.findUnique({ where: { userId } });
+      if (!client) return empty;
+      clientId = client.id;
+    } else if (role === 'STAFF') {
+      // Staff see only sales they reported or personally made.
+      ownerUserId = userId;
+    }
+
     return this.saleService.findAll({
       page: parsedPage,
       limit: parsedLimit,
@@ -91,7 +106,24 @@ export class SaleController {
       status,
       startDate,
       endDate,
+      ownerUserId,
     });
+  }
+
+  /** Throws unless the caller may view this sale (own sale for staff/realtor/client). */
+  private async assertCanView(sale: any, userId: string, role: string) {
+    if (role === 'STAFF') {
+      if (sale.reportedById === userId || sale.soldByStaffId === userId) return;
+    } else if (role === 'REALTOR') {
+      const realtor = await this.prisma.realtorProfile.findUnique({ where: { userId } });
+      if (realtor && sale.realtorId === realtor.id) return;
+    } else if (role === 'CLIENT') {
+      const client = await this.prisma.clientProfile.findUnique({ where: { userId } });
+      if (client && sale.clientId === client.id) return;
+    } else {
+      return;
+    }
+    throw new ForbiddenException('You do not have access to this sale');
   }
 
   @Get('stats')
@@ -110,14 +142,30 @@ export class SaleController {
   async recordPayment(
     @Param('id') id: string,
     @Body() recordPaymentDto: RecordPaymentDto,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') role: string,
   ) {
+    const sale = await this.prisma.sale.findUnique({
+      where: { id },
+      select: { realtorId: true, clientId: true, reportedById: true, soldByStaffId: true },
+    });
+    if (sale) await this.assertCanView(sale, userId, role);
     return this.saleService.recordPayment(id, recordPaymentDto);
   }
 
   @Get(':id/payments')
   @ApiOperation({ summary: 'Get payment history for a sale' })
   @ApiResponse({ status: 200, description: 'Payment history' })
-  async getPayments(@Param('id') id: string) {
+  async getPayments(
+    @Param('id') id: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') role: string,
+  ) {
+    const sale = await this.prisma.sale.findUnique({
+      where: { id },
+      select: { realtorId: true, clientId: true, reportedById: true, soldByStaffId: true },
+    });
+    if (sale) await this.assertCanView(sale, userId, role);
     return this.saleService.getPayments(id);
   }
 
@@ -125,8 +173,14 @@ export class SaleController {
   @ApiOperation({ summary: 'Get sale by ID' })
   @ApiResponse({ status: 200, description: 'Sale details' })
   @ApiResponse({ status: 404, description: 'Sale not found' })
-  async findOne(@Param('id') id: string) {
-    return this.saleService.findById(id);
+  async findOne(
+    @Param('id') id: string,
+    @CurrentUser('id') userId: string,
+    @CurrentUser('role') role: string,
+  ) {
+    const sale = await this.saleService.findById(id);
+    await this.assertCanView(sale, userId, role);
+    return sale;
   }
 
   @Patch(':id/status')

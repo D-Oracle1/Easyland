@@ -99,7 +99,8 @@ export default function StaffSalesPage() {
   const [saleAreaUnit, setSaleAreaUnit] = useState<AreaUnit>('plot');
   const [realtors, setRealtors] = useState<Realtor[]>([]);
   const [selectedRealtorId, setSelectedRealtorId] = useState('');
-  const [saleAttribution, setSaleAttribution] = useState<'REALTOR' | 'COMPANY'>('REALTOR');
+  const [staffRatePct, setStaffRatePct] = useState<number | null>(null);
+  const [saleAttribution, setSaleAttribution] = useState<'PERSONAL' | 'REALTOR' | 'COMPANY'>('PERSONAL');
 
   const [saleForm, setSaleForm] = useState<SaleReportForm>({
     buyerFirstName: '',
@@ -122,6 +123,12 @@ export default function StaffSalesPage() {
     fetchProperties();
     fetchSales();
     fetchRealtors();
+    api.get<any>('/settings/staff-commission-rate')
+      .then((res: any) => {
+        const rate = Number((res?.data ?? res)?.rate);
+        if (Number.isFinite(rate)) setStaffRatePct(Math.round(rate * 10000) / 100);
+      })
+      .catch(() => {});
   }, []);
 
   const fetchProperties = async () => {
@@ -142,7 +149,7 @@ export default function StaffSalesPage() {
     if (!hasSession()) { setSalesLoading(false); return; }
     try {
       setSalesLoading(true);
-      const response: any = await api.get('/sales?limit=20');
+      const response: any = await api.get('/sales?limit=100');
       const wrapped = response?.data || response;
       setReportedSales(Array.isArray(wrapped) ? wrapped : (wrapped?.data || []));
     } catch {
@@ -176,7 +183,7 @@ export default function StaffSalesPage() {
     setSelectedProperty(property);
     setSaleAreaUnit('plot');
     setSelectedRealtorId('');
-    setSaleAttribution('REALTOR');
+    setSaleAttribution('PERSONAL');
     const isLand = property.type === 'LAND';
     const storedPricePerSqm = Number(property.pricePerSqm) || 0;
     setSaleForm({
@@ -266,6 +273,7 @@ export default function StaffSalesPage() {
           ? Math.max(1, Math.round(toSqm(parseFloat(saleForm.sqmSold) || 0, saleAreaUnit) / AREA_UNITS.plot.factor))
           : 1,
         ...(saleAttribution === 'REALTOR' && selectedRealtorId ? { realtorId: selectedRealtorId } : {}),
+        ...(saleAttribution === 'PERSONAL' ? { personalSale: true } : {}),
       };
 
       if (saleForm.paymentPlan === 'INSTALLMENT') {
@@ -287,10 +295,19 @@ export default function StaffSalesPage() {
   };
 
   const isLandProperty = selectedProperty?.type === 'LAND';
-  const availableCount = properties.filter(p => p.status === 'AVAILABLE' || p.status === 'LISTED' || p.isListed).length;
+
+  // Commission from personal sales: earned (all rows) and already paid (on a PAID payslip)
+  const commissionOf = (sale: any) =>
+    (sale.staffCommissions || []).reduce((sum: number, c: any) => sum + Number(c.amount || 0), 0);
+  const paidCommissionOf = (sale: any) =>
+    (sale.staffCommissions || [])
+      .filter((c: any) => c.payrollRecord?.status === 'PAID')
+      .reduce((sum: number, c: any) => sum + Number(c.amount || 0), 0);
+  const commissionEarned = reportedSales.reduce((sum, s) => sum + commissionOf(s), 0);
+  const commissionPaid = reportedSales.reduce((sum, s) => sum + paidCommissionOf(s), 0);
 
   const statsData = [
-    { title: 'Available Properties', value: availableCount.toString(), icon: Home, color: 'text-blue-600', bgColor: 'bg-blue-100' },
+    { title: 'Commission Earned', value: formatCurrency(commissionEarned), hint: `${formatCurrency(commissionPaid)} paid via payroll`, icon: NairaSign, color: 'text-orange-600', bgColor: 'bg-orange-100' },
     { title: 'Sales Reported', value: reportedSales.length.toString(), icon: ShoppingCart, color: 'text-green-600', bgColor: 'bg-green-100' },
     { title: 'Pending Approval', value: reportedSales.filter((s: any) => s.status === 'PENDING').length.toString(), icon: NairaSign, color: 'text-orange-600', bgColor: 'bg-orange-100' },
     { title: 'Completed', value: reportedSales.filter((s: any) => s.status === 'COMPLETED').length.toString(), icon: CheckCircle, color: 'text-primary', bgColor: 'bg-primary/10' },
@@ -306,6 +323,7 @@ export default function StaffSalesPage() {
             index={index}
             label={stat.title}
             value={stat.value}
+            hint={stat.hint}
             icon={stat.icon}
             tone={toneFromClass(stat.color)}
             featured={index === 0}
@@ -323,8 +341,9 @@ export default function StaffSalesPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <FileText className="w-5 h-5 text-primary" />
-              Recent Sales Reported
+              My Sales
             </CardTitle>
+            <p className="text-sm text-muted-foreground">Sales you made or reported. Other staff members can&apos;t see these.</p>
           </CardHeader>
           <CardContent>
             {salesLoading ? (
@@ -343,10 +362,28 @@ export default function StaffSalesPage() {
                       <p className="text-sm text-muted-foreground">
                         Buyer: {sale.client?.user ? `${sale.client.user.firstName} ${sale.client.user.lastName}` : 'Unknown'}
                         {' \u2022 '}
-                        Realtor: {sale.realtor?.user ? `${sale.realtor.user.firstName} ${sale.realtor.user.lastName}` : 'Unknown'}
+                        Credited to: {sale.realtor?.user
+                          ? `${sale.realtor.user.firstName} ${sale.realtor.user.lastName} (Realtor)`
+                          : sale.soldByStaffId
+                            ? 'You (personal sale)'
+                            : 'Company'}
                         {sale.areaSold ? ` \u2022 ${formatArea(sale.areaSold)}` : ''}
                         {' \u2022 '}{new Date(sale.saleDate).toLocaleDateString()}
                       </p>
+                      {sale.soldByStaffId && commissionOf(sale) > 0 && (
+                        <p className="text-sm mt-1 text-[#b45309]">
+                          Commission: {formatCurrency(commissionOf(sale))}
+                          {' \u2022 '}
+                          {paidCommissionOf(sale) >= commissionOf(sale)
+                            ? 'Paid via payroll'
+                            : paidCommissionOf(sale) > 0
+                              ? `${formatCurrency(paidCommissionOf(sale))} paid, rest on your next payslip`
+                              : 'On your next payslip'}
+                        </p>
+                      )}
+                      {sale.soldByStaffId && sale.status === 'PENDING' && (
+                        <p className="text-sm mt-1 text-muted-foreground">Commission is earned once an admin approves this sale.</p>
+                      )}
                     </div>
                     <div className="flex items-center gap-4">
                       <p className="text-lg font-bold text-[#15803d]">{formatCurrency(Number(sale.salePrice))}</p>
@@ -525,11 +562,22 @@ export default function StaffSalesPage() {
                 <Users className="w-4 h-4" />
                 Sale Attribution *
               </h4>
-              <div className="flex gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSaleAttribution('PERSONAL')}
+                  className={`py-2 px-4 rounded-lg border-2 text-sm font-medium transition-all ${
+                    saleAttribution === 'PERSONAL'
+                      ? 'border-[#fca639] bg-[#fca639]/10 text-[#b45309]'
+                      : 'border-gray-200 text-gray-500 hover:border-gray-300'
+                  }`}
+                >
+                  My Sale
+                </button>
                 <button
                   type="button"
                   onClick={() => setSaleAttribution('REALTOR')}
-                  className={`flex-1 py-2 px-4 rounded-lg border-2 text-sm font-medium transition-all ${
+                  className={`py-2 px-4 rounded-lg border-2 text-sm font-medium transition-all ${
                     saleAttribution === 'REALTOR'
                       ? 'border-[#15803d] bg-[#15803d]/10 text-[#15803d]'
                       : 'border-gray-200 text-gray-500 hover:border-gray-300'
@@ -540,7 +588,7 @@ export default function StaffSalesPage() {
                 <button
                   type="button"
                   onClick={() => setSaleAttribution('COMPANY')}
-                  className={`flex-1 py-2 px-4 rounded-lg border-2 text-sm font-medium transition-all ${
+                  className={`py-2 px-4 rounded-lg border-2 text-sm font-medium transition-all ${
                     saleAttribution === 'COMPANY'
                       ? 'border-blue-600 bg-blue-50 text-blue-700'
                       : 'border-gray-200 text-gray-500 hover:border-gray-300'
@@ -550,7 +598,15 @@ export default function StaffSalesPage() {
                 </button>
               </div>
 
-              {saleAttribution === 'REALTOR' ? (
+              {saleAttribution === 'PERSONAL' ? (
+                <div className="p-3 bg-[#fca639]/10 border border-[#fca639]/30 rounded-lg">
+                  <p className="text-sm text-[#b45309] font-medium">My Sale</p>
+                  <p className="text-xs text-[#b45309]/80 mt-1">You personally made this sale. It will be recorded under your name for admin approval.</p>
+                  <p className="text-xs text-[#b45309]/80 mt-1">
+                    Once approved, you earn {staffRatePct !== null ? `${staffRatePct}%` : 'the staff rate'} commission on every payment received. It is added to your next payslip.
+                  </p>
+                </div>
+              ) : saleAttribution === 'REALTOR' ? (
                 <div className="space-y-1">
                   <p className="text-xs text-muted-foreground">The selected realtor will be credited and earn commission.</p>
                   <select
@@ -654,7 +710,7 @@ export default function StaffSalesPage() {
                   <button
                     type="button"
                     onClick={() => updateSaleForm('paymentPlan', 'FULL')}
-                    className={`flex-1 py-2 px-4 rounded-lg border-2 text-sm font-medium transition-all ${
+                    className={`py-2 px-4 rounded-lg border-2 text-sm font-medium transition-all ${
                       saleForm.paymentPlan === 'FULL'
                         ? 'border-[#15803d] bg-[#15803d]/10 text-[#15803d]'
                         : 'border-gray-200 text-gray-500 hover:border-gray-300'
@@ -665,7 +721,7 @@ export default function StaffSalesPage() {
                   <button
                     type="button"
                     onClick={() => updateSaleForm('paymentPlan', 'INSTALLMENT')}
-                    className={`flex-1 py-2 px-4 rounded-lg border-2 text-sm font-medium transition-all ${
+                    className={`py-2 px-4 rounded-lg border-2 text-sm font-medium transition-all ${
                       saleForm.paymentPlan === 'INSTALLMENT'
                         ? 'border-[#fca639] bg-[#fca639]/10 text-[#fca639]'
                         : 'border-gray-200 text-gray-500 hover:border-gray-300'
@@ -798,7 +854,9 @@ export default function StaffSalesPage() {
                   </p>
                   <p className="text-sm text-muted-foreground">
                     Credited to:{' '}
-                    {saleAttribution === 'COMPANY'
+                    {saleAttribution === 'PERSONAL'
+                      ? 'You (personal sale)'
+                      : saleAttribution === 'COMPANY'
                       ? 'Company'
                       : selectedRealtorId
                         ? `${realtors.find(r => r.id === selectedRealtorId)?.user.firstName} ${realtors.find(r => r.id === selectedRealtorId)?.user.lastName}`

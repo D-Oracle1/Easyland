@@ -397,6 +397,8 @@ model User {
 
   // Accounting
   expensesCreated  Expense[]          @relation("ExpenseCreator")
+  salesReported      Sale[]           @relation("SalesReported")
+  staffPersonalSales Sale[]           @relation("StaffPersonalSales")
   expensesApproved Expense[]          @relation("ExpenseApprover")
   expenseAuditLogs ExpenseAuditLog[]  @relation("ExpenseAuditLogs")
 
@@ -618,6 +620,13 @@ model Sale {
   clientId        String
   client          ClientProfile @relation("ClientPurchases", fields: [clientId], references: [id])
 
+  // Who filed the report. Staff only see sales they reported or personally sold.
+  reportedById    String?
+  reportedBy      User?         @relation("SalesReported", fields: [reportedById], references: [id])
+  // Set when a staff member reports a sale they personally made.
+  soldByStaffId   String?
+  soldByStaff     User?         @relation("StaffPersonalSales", fields: [soldByStaffId], references: [id])
+
   // Sale details
   salePrice       Decimal       @db.Decimal(15, 2)
   saleDate        DateTime
@@ -659,6 +668,7 @@ model Sale {
   transaction     Transaction?
   loyaltyPoints   LoyaltyPoints?
   payments        Payment[]
+  staffCommissions StaffCommission[]
 
 
   // Branch
@@ -666,6 +676,8 @@ model Sale {
   branch          Branch?       @relation(fields: [branchId], references: [id])
   @@index([realtorId])
   @@index([clientId])
+  @@index([reportedById])
+  @@index([soldByStaffId])
   @@index([status])
   @@index([saleDate])
   @@map("sales")
@@ -811,6 +823,7 @@ model Payment {
   id               String        @id @default(uuid())
   saleId           String
   sale             Sale          @relation(fields: [saleId], references: [id])
+  staffCommission  StaffCommission?
 
   paymentNumber    Int
   amount           Decimal       @db.Decimal(15, 2)
@@ -1243,6 +1256,7 @@ model StaffProfile {
   tasksAssigned     StaffTask[]          @relation("TaskAssignee")
   tasksCreated      StaffTask[]          @relation("TaskCreator")
   payrollRecords    PayrollRecord[]
+  staffCommissions  StaffCommission[]
   channelMemberships ChannelMember[]
   mentions          Mention[]
   rankings          StaffRanking[]
@@ -1399,10 +1413,39 @@ model PayrollRecord {
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
+  staffCommissions StaffCommission[]
+
   @@unique([staffProfileId, periodStart, periodEnd])
   @@index([staffProfileId])
   @@index([status])
   @@map("payroll_records")
+}
+
+/// Commission a staff member earns on a sale they personally made. One row per
+/// payment received; it is paid through payroll ("Sales Commission" allowance).
+/// payrollRecordId is null until the commission is placed on a payslip.
+model StaffCommission {
+  id              String         @id @default(uuid())
+  saleId          String
+  sale            Sale           @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  paymentId       String         @unique
+  payment         Payment        @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  staffProfileId  String
+  staffProfile    StaffProfile   @relation(fields: [staffProfileId], references: [id], onDelete: Cascade)
+
+  amount          Decimal        @db.Decimal(15, 2)
+  rate            Float
+  earnedAt        DateTime
+
+  payrollRecordId String?
+  payrollRecord   PayrollRecord? @relation(fields: [payrollRecordId], references: [id], onDelete: SetNull)
+
+  createdAt       DateTime       @default(now())
+
+  @@index([saleId])
+  @@index([staffProfileId])
+  @@index([payrollRecordId])
+  @@map("staff_commissions")
 }
 
 model StaffTask {

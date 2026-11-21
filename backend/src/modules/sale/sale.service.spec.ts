@@ -34,6 +34,12 @@ describe('SaleService', () => {
       create: jest.fn(),
       findMany: jest.fn(),
     },
+    staffProfile: {
+      findUnique: jest.fn(),
+    },
+    staffCommission: {
+      createMany: jest.fn(),
+    },
     $transaction: jest.fn((fn: any) => fn(mockPrisma)),
   };
 
@@ -69,7 +75,7 @@ describe('SaleService', () => {
         { provide: LoyaltyService, useValue: mockLoyaltyService },
         { provide: NotificationService, useValue: mockNotificationService },
         { provide: ClientService, useValue: mockClientService },
-        { provide: SettingsService, useValue: { getFlatCommissionRate: jest.fn().mockResolvedValue(0.12), getMainTaxRate: jest.fn().mockResolvedValue(0) } },
+        { provide: SettingsService, useValue: { getFlatCommissionRate: jest.fn().mockResolvedValue(0.12), getMainTaxRate: jest.fn().mockResolvedValue(0), getStaffCommissionRate: jest.fn().mockResolvedValue(0.05) } },
         { provide: LedgerService, useValue: {} },
       ],
     }).compile();
@@ -112,6 +118,74 @@ describe('SaleService', () => {
           where: expect.objectContaining({ status: 'COMPLETED' }),
         }),
       );
+    });
+
+    it('should limit a staff view to sales they reported or personally sold', async () => {
+      prisma.sale.findMany.mockResolvedValue([]);
+      prisma.sale.count.mockResolvedValue(0);
+
+      await service.findAll({ ownerUserId: 'staff-user-1' });
+
+      const expectedWhere = expect.objectContaining({
+        OR: [{ reportedById: 'staff-user-1' }, { soldByStaffId: 'staff-user-1' }],
+      });
+      expect(prisma.sale.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expectedWhere }),
+      );
+      expect(prisma.sale.count).toHaveBeenCalledWith({ where: expectedWhere });
+    });
+  });
+
+  describe('syncStaffCommissions', () => {
+    const staffSale = (overrides: any = {}) => ({
+      id: 'sale-1',
+      status: 'IN_PROGRESS',
+      soldByStaffId: 'staff-user-1',
+      property: { title: 'Harmony Gardens' },
+      payments: [
+        { id: 'pay-1', amount: 1000000, paymentDate: new Date('2026-11-01') },
+        { id: 'pay-2', amount: 500000, paymentDate: new Date('2026-11-15') },
+      ],
+      staffCommissions: [],
+      ...overrides,
+    });
+
+    it('records commission at the staff rate for each payment received', async () => {
+      prisma.sale.findUnique.mockResolvedValue(staffSale());
+      prisma.staffProfile.findUnique.mockResolvedValue({ id: 'sp-1' });
+
+      await service.syncStaffCommissions('sale-1');
+
+      expect(prisma.staffCommission.createMany).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({ paymentId: 'pay-1', staffProfileId: 'sp-1', amount: 50000, rate: 0.05 }),
+          expect.objectContaining({ paymentId: 'pay-2', staffProfileId: 'sp-1', amount: 25000, rate: 0.05 }),
+        ],
+        skipDuplicates: true,
+      });
+    });
+
+    it('only adds new payments, keeping the rate the sale started with', async () => {
+      prisma.sale.findUnique.mockResolvedValue(
+        staffSale({ staffCommissions: [{ paymentId: 'pay-1', rate: 0.1 }] }),
+      );
+      prisma.staffProfile.findUnique.mockResolvedValue({ id: 'sp-1' });
+
+      await service.syncStaffCommissions('sale-1');
+
+      expect(prisma.staffCommission.createMany).toHaveBeenCalledWith({
+        data: [expect.objectContaining({ paymentId: 'pay-2', amount: 50000, rate: 0.1 })],
+        skipDuplicates: true,
+      });
+    });
+
+    it('does nothing for realtor/company sales or sales awaiting approval', async () => {
+      prisma.sale.findUnique.mockResolvedValueOnce(staffSale({ soldByStaffId: null }));
+      await service.syncStaffCommissions('sale-1');
+      prisma.sale.findUnique.mockResolvedValueOnce(staffSale({ status: 'PENDING' }));
+      await service.syncStaffCommissions('sale-1');
+
+      expect(prisma.staffCommission.createMany).not.toHaveBeenCalled();
     });
   });
 

@@ -60,6 +60,8 @@ interface Sale {
   property: string;
   propertyType: string;
   propertyAddress: string;
+  /** True when a realtor is credited (receipts show a realtor only then). */
+  hasRealtor?: boolean;
   buyer: string;
   buyerEmail: string;
   buyerPhone: string;
@@ -140,7 +142,12 @@ export default function SalesPage() {
         buyerEmail: s.client?.user?.email || '',
         buyerPhone: s.client?.user?.phone || '',
         buyerAddress: s.client?.address || s.client?.city || '',
-        realtor: s.realtorId ? (`${s.realtor?.user?.firstName || ''} ${s.realtor?.user?.lastName || ''}`.trim() || 'Unknown') : 'Company',
+        realtor: s.realtorId
+          ? (`${s.realtor?.user?.firstName || ''} ${s.realtor?.user?.lastName || ''}`.trim() || 'Unknown')
+          : s.soldByStaff
+            ? `${s.soldByStaff.firstName} ${s.soldByStaff.lastName} (Staff)`
+            : 'Company',
+        hasRealtor: !!s.realtorId,
         realtorEmail: s.realtor?.user?.email || '',
         realtorTier: s.realtorId ? (s.realtor?.loyaltyTier || 'BRONZE') : '',
         // Contract value is the full sale price regardless of how much has been paid.
@@ -379,7 +386,7 @@ export default function SalesPage() {
         type: sale.propertyType,
       },
       description: (() => { const qty = sale.plotsSold > 0 ? sale.plotsSold : 1; const isLand = (sale.propertyType || 'Land') === 'Land'; const unit = isLand ? (qty === 1 ? 'plot' : 'plots') : (qty === 1 ? 'unit' : 'units'); return `Purchase of ${qty} ${unit} of ${sale.propertyType || 'Land'} lying and situate at ${sale.property}${sale.propertyAddress ? `, ${sale.propertyAddress}` : ''}.`; })(),
-      realtorName: sale.realtor !== 'Company' ? sale.realtor : undefined,
+      realtorName: sale.hasRealtor ? sale.realtor : undefined,
       // The receipt always reflects the FULL purchase: total plots and full
       // contract value. Whether it is a part or full payment is revealed by the
       // payment-history breakdown (totalPaid / remaining balance) below.

@@ -37,11 +37,13 @@ export class SaleService {
     // Resolve realtor profile:
     //   REALTOR  → always their own profile
     //   STAFF + realtorId → attribute to that realtor
+    //   STAFF + personalSale → the staff member's own sale (no realtor)
     //   STAFF + no realtorId → company sale (no realtor)
     let realtorProfile: any = null;
+    const isStaffPersonalSale = reporterRole === 'STAFF' && createSaleDto.personalSale === true;
 
     if (reporterRole === 'STAFF' || reporterRole === 'ADMIN' || reporterRole === 'SUPER_ADMIN') {
-      if (createSaleDto.realtorId) {
+      if (createSaleDto.realtorId && !isStaffPersonalSale) {
         realtorProfile = await this.prisma.realtorProfile.findUnique({
           where: { id: createSaleDto.realtorId },
           include: { user: true },
@@ -119,6 +121,8 @@ export class SaleService {
         propertyId: createSaleDto.propertyId,
         realtorId: realtorProfile?.id ?? null,
         clientId: clientProfile.id,
+        reportedById: realtorUserId,
+        soldByStaffId: isStaffPersonalSale ? realtorUserId : null,
         salePrice: totalSalePrice,
         saleDate: new Date(createSaleDto.saleDate),
         status: SaleStatus.PENDING,
@@ -154,6 +158,8 @@ export class SaleService {
             },
           },
         },
+        reportedBy: { select: { firstName: true, lastName: true } },
+        soldByStaff: { select: { firstName: true, lastName: true } },
       },
     });
 
@@ -368,6 +374,24 @@ export class SaleService {
       });
     }
 
+    // Staff personal sale: record commission for the payment(s) now approved
+    if (sale.soldByStaffId) {
+      await this.syncStaffCommissions(sale.id);
+      try {
+        await this.notificationService.create({
+          userId: sale.soldByStaffId,
+          type: 'SALE',
+          title: 'Sale Approved',
+          message: `Your sale of ${sale.property.title} for ₦${Number(sale.salePrice).toLocaleString()} has been approved!`,
+          priority: 'HIGH',
+          data: { saleId: sale.id },
+          link: '/dashboard/staff/sales',
+        });
+      } catch {
+        // Notification is best-effort
+      }
+    }
+
     return updatedSale;
   }
 
@@ -415,6 +439,22 @@ export class SaleService {
         data: { saleId: sale.id },
         link: `/realtor/sales/${sale.id}`,
       });
+    }
+
+    if (sale.soldByStaffId) {
+      try {
+        await this.notificationService.create({
+          userId: sale.soldByStaffId,
+          type: 'SALE',
+          title: 'Sale Report Rejected',
+          message: `Your sale report for ${sale.property.title} has been rejected.${reason ? ` Reason: ${reason}` : ''}`,
+          priority: 'HIGH',
+          data: { saleId: sale.id },
+          link: '/dashboard/staff/sales',
+        });
+      } catch {
+        // Notification is best-effort
+      }
     }
 
     return updatedSale;
@@ -609,7 +649,73 @@ export class SaleService {
       }
     }
 
+    // Staff personal sale: commission on this payment goes to the next payroll
+    await this.syncStaffCommissions(saleId);
+
     return newPayment;
+  }
+
+  /**
+   * Make sure every completed payment on an approved staff personal sale has a
+   * StaffCommission row (paid later through payroll). Safe to call repeatedly.
+   * The rate is fixed by the sale's first commission row so a later rate change
+   * doesn't alter commission on a sale already under way.
+   */
+  async syncStaffCommissions(saleId: string) {
+    const sale = await this.prisma.sale.findUnique({
+      where: { id: saleId },
+      select: {
+        id: true,
+        status: true,
+        soldByStaffId: true,
+        property: { select: { title: true } },
+        payments: { where: { status: 'COMPLETED' }, select: { id: true, amount: true, paymentDate: true } },
+        staffCommissions: { select: { paymentId: true, rate: true }, orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!sale?.soldByStaffId) return;
+    if (sale.status === SaleStatus.PENDING || sale.status === SaleStatus.CANCELLED) return;
+
+    const staffProfile = await this.prisma.staffProfile.findUnique({
+      where: { userId: sale.soldByStaffId },
+      select: { id: true },
+    });
+    if (!staffProfile) {
+      this.logger.warn(`Staff sale ${sale.id}: seller has no staff profile; commission not recorded`);
+      return;
+    }
+
+    const recorded = new Set(sale.staffCommissions.map((c) => c.paymentId));
+    const missing = sale.payments.filter((p) => !recorded.has(p.id));
+    if (missing.length === 0) return;
+
+    const rate = sale.staffCommissions[0]?.rate ?? (await this.settingsService.getStaffCommissionRate());
+    const rows = missing.map((p) => ({
+      saleId: sale.id,
+      paymentId: p.id,
+      staffProfileId: staffProfile.id,
+      amount: Math.round(Number(p.amount) * rate * 100) / 100,
+      rate,
+      earnedAt: p.paymentDate,
+    }));
+    await this.prisma.staffCommission.createMany({ data: rows, skipDuplicates: true });
+
+    const earned = rows.reduce((sum, r) => sum + r.amount, 0);
+    if (earned > 0) {
+      try {
+        await this.notificationService.create({
+          userId: sale.soldByStaffId,
+          type: 'SALE',
+          title: 'Commission Earned',
+          message: `You earned ₦${earned.toLocaleString()} commission on ${sale.property?.title ?? 'your sale'}. It will be added to your next payslip.`,
+          priority: 'MEDIUM',
+          data: { saleId: sale.id },
+          link: '/dashboard/staff/sales',
+        });
+      } catch {
+        // Notification is best-effort
+      }
+    }
   }
 
   async getPayments(saleId: string) {
@@ -725,7 +831,11 @@ export class SaleService {
 
     const reporterName = realtor
       ? `${realtor.user.firstName} ${realtor.user.lastName}`
-      : 'Sales team (company sale)';
+      : sale.soldByStaff
+        ? `${sale.soldByStaff.firstName} ${sale.soldByStaff.lastName} (staff sale)`
+        : sale.reportedBy
+          ? `${sale.reportedBy.firstName} ${sale.reportedBy.lastName} (company sale)`
+          : 'Sales team (company sale)';
 
     for (const admin of admins) {
       await this.notificationService.create({
@@ -740,7 +850,11 @@ export class SaleService {
           realtorId: sale.realtorId,
           propertyTitle: sale.property.title,
           salePrice: Number(sale.salePrice),
-          realtorName: realtor ? `${realtor.user.firstName} ${realtor.user.lastName}` : 'Company',
+          realtorName: realtor
+            ? `${realtor.user.firstName} ${realtor.user.lastName}`
+            : sale.soldByStaff
+              ? `${sale.soldByStaff.firstName} ${sale.soldByStaff.lastName} (Staff)`
+              : 'Company',
           clientName: sale.client?.user ? `${sale.client.user.firstName} ${sale.client.user.lastName}` : 'Unknown',
           paymentPlan: sale.paymentPlan,
         },
@@ -757,12 +871,17 @@ export class SaleService {
     status?: SaleStatus;
     startDate?: string;
     endDate?: string;
+    /** Restrict to sales this user reported or personally sold (staff view). */
+    ownerUserId?: string;
   }) {
-    const { page = 1, limit = 20, realtorId, clientId, status, startDate, endDate } = query;
+    const { page = 1, limit = 20, realtorId, clientId, status, startDate, endDate, ownerUserId } = query;
     const skip = (page - 1) * limit;
 
     const where: any = {};
 
+    if (ownerUserId) {
+      where.OR = [{ reportedById: ownerUserId }, { soldByStaffId: ownerUserId }];
+    }
     if (realtorId) where.realtorId = realtorId;
     if (clientId) where.clientId = clientId;
     if (status) where.status = status;
@@ -795,6 +914,11 @@ export class SaleService {
                 select: { firstName: true, lastName: true },
               },
             },
+          },
+          reportedBy: { select: { id: true, firstName: true, lastName: true } },
+          soldByStaff: { select: { id: true, firstName: true, lastName: true } },
+          staffCommissions: {
+            select: { amount: true, rate: true, payrollRecord: { select: { status: true } } },
           },
           payments: {
             orderBy: { paymentNumber: 'asc' },
@@ -845,6 +969,8 @@ export class SaleService {
             },
           },
         },
+        reportedBy: { select: { id: true, firstName: true, lastName: true } },
+        soldByStaff: { select: { id: true, firstName: true, lastName: true } },
         commission: true,
         tax: true,
         loyaltyPoints: true,

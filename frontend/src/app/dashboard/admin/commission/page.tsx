@@ -58,6 +58,9 @@ export default function CommissionPage() {
   const [ratesLoaded, setRatesLoaded] = useState(false);
   const [tierRates, setTierRates] = useState(TIER_META.map(t => ({ ...t, rate: 0 })));
   const [editingRates, setEditingRates] = useState(TIER_META.map(t => ({ ...t, rate: 0 })));
+  // Staff earn this rate (percent) on sales they personally make; paid through payroll
+  const [staffRate, setStaffRate] = useState(0);
+  const [editingStaffRate, setEditingStaffRate] = useState(0);
   const [commissions, setCommissions] = useState<any[]>([]);
   const [receiptData, setReceiptData] = useState<ReceiptData | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
@@ -79,6 +82,10 @@ export default function CommissionPage() {
       }));
       setTierRates(updated);
       setEditingRates(updated);
+      const staff = await api.get<any>('/settings/staff-commission-rate');
+      const staffPct = Math.round(Number((staff?.data ?? staff)?.rate ?? 0) * 10000) / 100;
+      setStaffRate(staffPct);
+      setEditingStaffRate(staffPct);
     } catch {
       // API unavailable — show zeros until data loads
     } finally {
@@ -188,6 +195,16 @@ export default function CommissionPage() {
 
   const handleSaveRates = async () => {
     try {
+      if (editingStaffRate !== staffRate) {
+        await api.put('/settings/staff-commission-rate', { rate: editingStaffRate / 100 });
+        setStaffRate(editingStaffRate);
+      }
+      const realtorRateChanged = editingRates[0]?.rate !== tierRates[0]?.rate;
+      if (!realtorRateChanged) {
+        setShowRateSettings(false);
+        toast.success('Commission rates updated');
+        return;
+      }
       const body: Record<string, number> = {};
       editingRates.forEach(tier => {
         body[tier.tier] = tier.rate / 100;
@@ -356,6 +373,7 @@ export default function CommissionPage() {
               </CardTitle>
               <Button variant="outline" size="sm" onClick={() => {
                 setEditingRates(tierRates);
+                setEditingStaffRate(staffRate);
                 setShowRateSettings(true);
               }}>
                 <Settings className="w-4 h-4 mr-2" />
@@ -366,6 +384,10 @@ export default function CommissionPage() {
               <div className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-lg text-center">
                 <p className="text-3xl font-bold text-primary">{tierRates[0]?.rate ?? 0}%</p>
                 <p className="text-sm text-muted-foreground mt-1">Flat rate for every realtor, all tiers</p>
+              </div>
+              <div className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-lg text-center">
+                <p className="text-3xl font-bold text-primary">{staffRate}%</p>
+                <p className="text-sm text-muted-foreground mt-1">Staff rate on their own sales, paid through payroll</p>
               </div>
             </CardContent>
           </Card>
@@ -512,8 +534,27 @@ export default function CommissionPage() {
               <span className="text-muted-foreground">%</span>
             </div>
             <p className="text-sm text-muted-foreground">
-              Every realtor earns this rate regardless of their Bronze/Silver/Gold/Platinum rank. Saving also
-              recalculates existing commission records.
+              Every realtor earns this rate regardless of their Bronze/Silver/Gold/Platinum rank. Changing it also
+              recalculates existing realtor commission records.
+            </p>
+            <label className="text-sm font-medium pt-2 block" htmlFor="staff-commission-rate">Staff commission rate</label>
+            <div className="flex items-center gap-2">
+              <Input
+                id="staff-commission-rate"
+                type="number"
+                step="0.1"
+                min="0"
+                max="100"
+                value={editingStaffRate}
+                onChange={(e) => setEditingStaffRate(parseFloat(e.target.value) || 0)}
+                className="w-28"
+              />
+              <span className="text-muted-foreground">%</span>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Staff earn this on each payment received for sales they personally make. It is added to their next
+              payslip as &quot;Sales Commission&quot; and taxed through payroll. A new rate applies to sales approved
+              after the change.
             </p>
           </div>
           <DialogFooter>

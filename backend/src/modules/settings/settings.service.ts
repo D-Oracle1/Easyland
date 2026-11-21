@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { FLAT_COMMISSION_RATE } from '../loyalty/tiers';
 
@@ -54,6 +54,26 @@ export class SettingsService {
       if (Number.isFinite(n) && n >= 0) return n;
     }
     return FLAT_COMMISSION_RATE;
+  }
+
+  /**
+   * Commission rate for staff on sales they personally make. Reads
+   * `staff_commission_rate`; until an admin sets it, staff earn the realtor rate.
+   */
+  async getStaffCommissionRate(): Promise<number> {
+    const val = await this.getSetting('staff_commission_rate');
+    const n = val === null ? NaN : Number(val);
+    if (Number.isFinite(n) && n >= 0) return n;
+    return this.getFlatCommissionRate();
+  }
+
+  async updateStaffCommissionRate(rate: number): Promise<number> {
+    const n = Number(rate);
+    if (!Number.isFinite(n) || n < 0 || n > 1) {
+      throw new BadRequestException('Staff commission rate must be between 0 and 1 (e.g. 0.05 for 5%)');
+    }
+    await this.upsertSetting('staff_commission_rate', n);
+    return this.getStaffCommissionRate();
   }
 
   async updateCommissionRates(rates: Record<string, number>): Promise<Record<string, number>> {

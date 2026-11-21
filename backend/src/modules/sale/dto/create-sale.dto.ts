@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsNumber, IsEmail, IsOptional, IsDateString, IsEnum, Min } from 'class-validator';
+import { IsString, IsNumber, IsEmail, IsOptional, IsDateString, IsEnum, IsBoolean, Min } from 'class-validator';
 
 export class CreateSaleDto {
   @ApiProperty({ example: 'John Doe' })
@@ -71,4 +71,9 @@ export class CreateSaleDto {
   @IsOptional()
   @IsString()
   realtorId?: string;
+
+  @ApiPropertyOptional({ example: true, description: 'Staff only: the reporting staff member personally made this sale' })
+  @IsOptional()
+  @IsBoolean()
+  personalSale?: boolean;
 }

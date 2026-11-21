@@ -38,6 +38,19 @@ export class SettingsController {
     return this.settingsService.updateCommissionRates(rates);
   }
 
+  @Get('staff-commission-rate')
+  @ApiOperation({ summary: 'Get the commission rate staff earn on their personal sales' })
+  async getStaffCommissionRate() {
+    return { rate: await this.settingsService.getStaffCommissionRate() };
+  }
+
+  @Put('staff-commission-rate')
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  @ApiOperation({ summary: 'Set the commission rate staff earn on their personal sales (0–1)' })
+  async updateStaffCommissionRate(@Body() body: { rate: number }) {
+    return { rate: await this.settingsService.updateStaffCommissionRate(body?.rate) };
+  }
+
   @Get('tax-rates')
   @ApiOperation({ summary: 'Get tax rates' })
   @ApiResponse({ status: 200, description: 'Tax rates object' })
