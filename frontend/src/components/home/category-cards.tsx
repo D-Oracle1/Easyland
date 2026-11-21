@@ -41,7 +41,7 @@ export function CategoryCards({ listings, loading }: { listings: Listings; loadi
   const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
 
   return (
-    <section className="relative z-10 -mt-10 md:-mt-12">
+    <section className="relative z-10 mt-8 md:mt-10">
       {/* grid-cols-1 + min-w-0 on the cards: truncated (nowrap) text must not
           widen a card past the screen on phones */}
       <div className={`container mx-auto grid max-w-5xl grid-cols-1 gap-3 px-4 sm:gap-4 ${cards.length === 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
