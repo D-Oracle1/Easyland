@@ -1,7 +1,7 @@
 'use client';
 
 import { forwardRef } from 'react';
-import { formatCurrency, formatDate } from '@/lib/utils';
+import { formatCurrency, formatDate, describeUnits, formatPlotCount } from '@/lib/utils';
 
 export interface ReceiptData {
   type: 'sale' | 'commission' | 'tax' | 'offer';
@@ -138,7 +138,7 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(
     const legalDescription =
       data.description ||
       (data.property
-        ? (() => { const isLand = (data.property.type || 'Land') === 'Land'; const unit = isLand ? (quantity === 1 ? 'plot' : 'plots') : (quantity === 1 ? 'unit' : 'units'); return `Purchase of ${quantity} ${unit} of ${data.property.type || 'Land'} lying and situate at ${data.property.name}${data.property.address ? `, ${data.property.address}` : ''}.`; })()
+        ? (() => { const isLand = (data.property.type || 'Land') === 'Land'; return `Purchase of ${describeUnits(quantity, isLand)} of ${data.property.type || 'Land'} lying and situate at ${data.property.name}${data.property.address ? `, ${data.property.address}` : ''}.`; })()
         : firstItem?.description || '');
 
     // Initials fallback when no header logo is configured
@@ -303,7 +303,7 @@ export const Receipt = forwardRef<HTMLDivElement, ReceiptProps>(
             )}
             <div style={{ fontSize: '13px' }}>
               <span style={{ fontWeight: 700 }}>PLOT:&nbsp;</span>
-              <span style={{ fontStyle: 'italic' }}>{quantity}</span>
+              <span style={{ fontStyle: 'italic' }}>{formatPlotCount(quantity)}</span>
             </div>
             <div style={{ fontSize: '13px' }}>
               <span style={{ fontWeight: 700 }}>UNIT PRICE:&nbsp;</span>

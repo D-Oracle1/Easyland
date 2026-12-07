@@ -8,6 +8,8 @@ import {
   UploadedFiles,
   Req,
   BadRequestException,
+  Body,
+  ForbiddenException,
 } from '@nestjs/common';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody } from '@nestjs/swagger';
@@ -162,6 +164,24 @@ export class UploadController {
     }
     const urls = await this.uploadService.uploadGalleryFiles(files);
     return { urls };
+  }
+
+  /**
+   * Direct-to-storage uploads. Vercel functions reject request bodies over
+   * ~4.5 MB, so videos and large photos can't be posted through this API.
+   * Instead the browser asks for a short-lived token scoped to one pathname,
+   * then uploads the file straight to Vercel Blob.
+   */
+  @Post('client-token')
+  @ApiOperation({ summary: 'Get a one-file token to upload a large image/video directly to storage' })
+  async createClientToken(
+    @Body() body: { folder?: string; filename?: string; contentType?: string; size?: number },
+    @Req() req: Request & { user: { id: string; role?: string } },
+  ) {
+    if (req.user?.role === 'CLIENT') {
+      throw new ForbiddenException('Not allowed');
+    }
+    return this.uploadService.createClientUploadToken(body || {});
   }
 
   @Post('cms-images')

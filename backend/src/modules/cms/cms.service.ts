@@ -47,9 +47,9 @@ export class CmsService {
   }
 
   async getAllSections(): Promise<Record<string, any>> {
-    const cached = await this.cacheService.get<Record<string, any>>('cms:all_sections');
-    if (cached) return cached;
-
+    // Not cached: on Vercel the cache is in-memory per instance, so an admin
+    // change only cleared one instance and the public site kept showing old
+    // content for minutes (the keys weren't tenant-scoped either).
     const settings = await this.prisma.systemSetting.findMany({
       where: { key: { startsWith: 'cms_' } },
     });
@@ -59,18 +59,11 @@ export class CmsService {
       const key = setting.key.replace('cms_', '');
       result[key] = setting.value;
     }
-
-    await this.cacheService.set('cms:all_sections', result, 600);
     return result;
   }
 
   async getPublicContent(): Promise<Record<string, any>> {
-    const cached = await this.cacheService.get<Record<string, any>>('cms:public');
-    if (cached) return cached;
-
-    const result = await this.getAllSections();
-    await this.cacheService.set('cms:public', result, 600);
-    return result;
+    return this.getAllSections();
   }
 
   // ============ CMS Pages ============
@@ -140,10 +133,6 @@ export class CmsService {
   }
 
   async getPublishedPages(type?: ContentType) {
-    const cacheKey = `cms:published_pages:${type || 'all'}`;
-    const cached = await this.cacheService.get<any>(cacheKey);
-    if (cached) return cached;
-
     const where: any = { isPublished: true };
     if (type) where.type = type;
 
@@ -153,22 +142,16 @@ export class CmsService {
       include: { author: { select: { firstName: true, lastName: true, avatar: true } } },
     });
 
-    await this.cacheService.set(cacheKey, result, 300);
     return result;
   }
 
   async getPageBySlug(slug: string) {
-    const cacheKey = `cms:page_slug:${slug}`;
-    const cached = await this.cacheService.get<any>(cacheKey);
-    if (cached) return cached;
-
     const page = await this.prisma.cmsPage.findFirst({
       where: { slug, isPublished: true },
       include: { author: { select: { firstName: true, lastName: true, avatar: true } } },
     });
     if (!page) throw new NotFoundException('Page not found');
 
-    await this.cacheService.set(cacheKey, page, 300);
     return page;
   }
 

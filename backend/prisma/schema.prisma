@@ -653,8 +653,8 @@ model Sale {
   // Area sold (sqm deducted from property on sale)
   areaSold             Float?
 
-  // Number of plots/units sold in this transaction
-  unitsSold            Int      @default(1)
+  // Number of plots/units sold in this transaction (fractions allowed, e.g. 0.5 = half plot)
+  unitsSold            Float    @default(1)
 
   // Loyalty points awarded
   loyaltyPointsAwarded Int      @default(0)

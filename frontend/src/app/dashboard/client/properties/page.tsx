@@ -15,7 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { formatCurrency, formatDate } from '@/lib/utils';
+import { formatCurrency, formatDate, salePlots, describeUnits } from '@/lib/utils';
 import { ReceiptModal, ReceiptData } from '@/components/receipt';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
@@ -117,14 +117,11 @@ export default function ClientPropertiesPage() {
     // always shows the FULL purchase — total plots and full contract value — and
     // the payment breakdown below reveals whether it is a part or full payment.
     if (sale) {
-      const plots = (() => {
-        const units = Number(sale.unitsSold) || 1;
-        const isLand = String(sale.property?.type || property.type || 'LAND').toUpperCase() === 'LAND';
-        const derived = isLand && Number(sale.areaSold) > 0
-          ? Math.max(1, Math.round(Number(sale.areaSold) / 465))
-          : 1;
-        return units > 1 ? units : Math.max(units, derived);
-      })();
+      const plots = salePlots(
+        sale.unitsSold,
+        sale.areaSold,
+        String(sale.property?.type || property.type || 'LAND').toUpperCase() === 'LAND',
+      );
       // Full contract value must reconcile with the payment breakdown
       // (Total = Total Paid + Remaining Balance). Trust the live payment-tracking
       // fields over salePrice, which can be stale/inconsistent on older records.
@@ -133,7 +130,6 @@ export default function ClientPropertiesPage() {
         || property.purchasePrice || 0;
       const propType = sale.property?.type || property.type || 'Land';
       const isLand = String(propType).toUpperCase() === 'LAND';
-      const unitWord = isLand ? (plots === 1 ? 'plot' : 'plots') : (plots === 1 ? 'unit' : 'units');
       const buyerName = sale.client?.user
         ? `${sale.client.user.firstName || ''} ${sale.client.user.lastName || ''}`.trim()
         : '';
@@ -154,7 +150,7 @@ export default function ClientPropertiesPage() {
           type: propType,
           address: sale.property?.address || property.address || '',
         },
-        description: `Purchase of ${plots} ${unitWord} of ${propType} lying and situate at ${sale.property?.title || property.title}${(sale.property?.address || property.address) ? `, ${sale.property?.address || property.address}` : ''}.`,
+        description: `Purchase of ${describeUnits(plots, isLand)} of ${propType} lying and situate at ${sale.property?.title || property.title}${(sale.property?.address || property.address) ? `, ${sale.property?.address || property.address}` : ''}.`,
         items: [
           {
             description: `Property Sale: ${sale.property?.title || property.title}`,

@@ -30,7 +30,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { formatCurrency, formatArea, type AreaUnit, AREA_UNITS, toSqm, fromSqm } from '@/lib/utils';
+import { formatCurrency, formatArea, type AreaUnit, AREA_UNITS, toSqm, fromSqm, roundPlots } from '@/lib/utils';
 import { api, getImageUrl } from '@/lib/api';
 import { NairaSign } from '@/components/icons/naira-sign';
 import { AreaUnitSelect } from '@/components/area-unit-select';
@@ -270,7 +270,7 @@ export default function StaffSalesPage() {
         // read every multi-plot sale as a single plot. When the size is entered
         // in plots this is the value itself; for area units it's the plot-equivalent.
         unitsSold: selectedProperty?.type === 'LAND'
-          ? Math.max(1, Math.round(toSqm(parseFloat(saleForm.sqmSold) || 0, saleAreaUnit) / AREA_UNITS.plot.factor))
+          ? roundPlots(toSqm(parseFloat(saleForm.sqmSold) || 0, saleAreaUnit) / AREA_UNITS.plot.factor)
           : 1,
         ...(saleAttribution === 'REALTOR' && selectedRealtorId ? { realtorId: selectedRealtorId } : {}),
         ...(saleAttribution === 'PERSONAL' ? { personalSale: true } : {}),
@@ -763,6 +763,7 @@ export default function StaffSalesPage() {
                   <div className="flex gap-2">
                     <Input
                       type="number"
+                      step="any"
                       value={saleForm.sqmSold}
                       onChange={(e) => updateSaleForm('sqmSold', e.target.value)}
                       className="flex-1"

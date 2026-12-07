@@ -110,3 +110,44 @@ export function pricePerUnit(pricePerSqm: number, unit: AreaUnit): number {
 export function toPricePerSqm(priceInUnit: number, unit: AreaUnit): number {
   return priceInUnit / AREA_UNITS[unit].factor;
 }
+
+// ── Plot counts ─────────────────────────────────────────────────────────────
+// Land can be sold in part-plots (e.g. half a plot), so plot counts are
+// fractional, kept to the nearest quarter.
+
+/** Round a plot count to the nearest quarter (min ¼). Unknown/zero → 1. */
+export function roundPlots(n: number): number {
+  const value = Number(n) || 0;
+  if (value <= 0) return 1;
+  return Math.max(0.25, Math.round(value * 4) / 4);
+}
+
+const PLOT_FRACTIONS: Record<string, string> = { '0.25': '¼', '0.5': '½', '0.75': '¾' };
+
+/** 0.5 → "½", 1.5 → "1½", 2 → "2". */
+export function formatPlotCount(n: number): string {
+  const value = Number(n) || 0;
+  const whole = Math.floor(value);
+  const frac = Math.round((value - whole) * 100) / 100;
+  if (frac === 0) return String(whole);
+  const glyph = PLOT_FRACTIONS[String(frac)];
+  if (!glyph) return String(Number(value.toFixed(2)));
+  return whole ? `${whole}${glyph}` : glyph;
+}
+
+/** "½ plot", "1 plot", "1½ plots", "3 units". */
+export function describeUnits(n: number, isLand: boolean): string {
+  const word = isLand ? 'plot' : 'unit';
+  return `${formatPlotCount(n)} ${Number(n) > 1 ? `${word}s` : word}`;
+}
+
+/**
+ * Plots on a sale record. Sales saved before the plot count was captured
+ * stored 1 even for multi-plot purchases, so a stored 1 on land falls back to
+ * the plots implied by the area sold (1 plot = 465 sqm).
+ */
+export function salePlots(unitsSold: unknown, areaSold: unknown, isLand: boolean): number {
+  const units = Number(unitsSold) || 1;
+  if (units !== 1 || !isLand || !(Number(areaSold) > 0)) return units;
+  return Math.max(1, Math.round(Number(areaSold) / 465));
+}

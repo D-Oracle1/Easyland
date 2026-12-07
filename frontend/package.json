@@ -45,6 +45,7 @@
     "@tiptap/starter-kit": "^3.19.0",
     "@types/qrcode": "^1.5.6",
     "@vercel/analytics": "^2.0.1",
+    "@vercel/blob": "2.2.0",
     "axios": "^1.6.5",
     "canvas-confetti": "^1.9.4",
     "class-variance-authority": "^0.7.0",

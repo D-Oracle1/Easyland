@@ -38,20 +38,16 @@ export class GalleryService {
   }
 
   async findPublished(type?: GalleryItemType) {
-    const cacheKey = `gallery:published:${type || 'all'}`;
-    const cached = await this.cacheService.get<any>(cacheKey);
-    if (cached) return cached;
-
+    // Not cached: on Vercel the cache is in-memory per instance, so an admin
+    // change only cleared one instance and the public site kept showing old
+    // content for minutes (the keys weren't tenant-scoped either).
     const where: any = { isPublished: true };
     if (type) where.type = type;
 
-    const items = await this.prisma.galleryItem.findMany({
+    return this.prisma.galleryItem.findMany({
       where,
       orderBy: [{ order: 'asc' }, { createdAt: 'desc' }],
     });
-
-    await this.cacheService.set(cacheKey, items, 300);
-    return items;
   }
 
   async findOne(id: string) {

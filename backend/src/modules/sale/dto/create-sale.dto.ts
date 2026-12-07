@@ -61,10 +61,10 @@ export class CreateSaleDto {
   @Min(0)
   areaSold?: number;
 
-  @ApiPropertyOptional({ example: 2, description: 'Number of plots or units sold' })
+  @ApiPropertyOptional({ example: 2, description: 'Number of plots or units sold; fractions allowed (0.5 = half plot)' })
   @IsOptional()
   @IsNumber()
-  @Min(1)
+  @Min(0.1)
   unitsSold?: number;
 
   @ApiPropertyOptional({ example: 'realtor-profile-uuid', description: 'Required when submitted by sales-dept staff; ignored for realtors' })

@@ -43,7 +43,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { formatCurrency, formatDate, getTierBgClass, formatArea, type AreaUnit, AREA_UNITS, toSqm, fromSqm } from '@/lib/utils';
+import { formatCurrency, formatDate, getTierBgClass, formatArea, type AreaUnit, AREA_UNITS, toSqm, fromSqm, salePlots, describeUnits, formatPlotCount, roundPlots } from '@/lib/utils';
 import { NairaSign } from '@/components/icons/naira-sign';
 import { AreaUnitSelect } from '@/components/area-unit-select';
 import { api } from '@/lib/api';
@@ -159,15 +159,8 @@ export default function SalesPage() {
           ? (Number(s.totalPaid) || 0)
           : (Number(s.salePrice) || 0),
         commission: Number(s.commissionAmount) || 0,
-        // Prefer the stored unit count; for land, fall back to plots derived
-        // from areaSold (plot = 465 sqm) so sales saved before unitsSold was
-        // captured don't read a multi-plot purchase as a single plot.
-        plotsSold: (() => {
-          const units = Number(s.unitsSold) || 1;
-          const isLand = String(s.property?.type || 'LAND').toUpperCase() === 'LAND';
-          const derived = isLand && Number(s.areaSold) > 0 ? Math.max(1, Math.round(Number(s.areaSold) / 465)) : 1;
-          return units > 1 ? units : Math.max(units, derived);
-        })(),
+        // Stored plot count (fractions allowed); legacy rows fall back to areaSold.
+        plotsSold: salePlots(s.unitsSold, s.areaSold, String(s.property?.type || 'LAND').toUpperCase() === 'LAND'),
         sqmSold: Number(s.areaSold) || 0,
         pricePerSqm: 0,
         paymentMethod: s.paymentPlan || 'FULL',
@@ -385,7 +378,7 @@ export default function SalesPage() {
         address: sale.propertyAddress || '',
         type: sale.propertyType,
       },
-      description: (() => { const qty = sale.plotsSold > 0 ? sale.plotsSold : 1; const isLand = (sale.propertyType || 'Land') === 'Land'; const unit = isLand ? (qty === 1 ? 'plot' : 'plots') : (qty === 1 ? 'unit' : 'units'); return `Purchase of ${qty} ${unit} of ${sale.propertyType || 'Land'} lying and situate at ${sale.property}${sale.propertyAddress ? `, ${sale.propertyAddress}` : ''}.`; })(),
+      description: (() => { const qty = sale.plotsSold > 0 ? sale.plotsSold : 1; const isLand = (sale.propertyType || 'Land') === 'Land'; return `Purchase of ${describeUnits(qty, isLand)} of ${sale.propertyType || 'Land'} lying and situate at ${sale.property}${sale.propertyAddress ? `, ${sale.propertyAddress}` : ''}.`; })(),
       realtorName: sale.hasRealtor ? sale.realtor : undefined,
       // The receipt always reflects the FULL purchase: total plots and full
       // contract value. Whether it is a part or full payment is revealed by the
@@ -520,7 +513,7 @@ export default function SalesPage() {
         paymentPlan: reportForm.paymentPlan,
         paymentMethod: reportForm.paymentMethod || undefined,
         areaSold: toSqm(parseFloat(reportForm.sqmSold) || 0, reportAreaUnit) || undefined,
-        unitsSold: parseInt(reportForm.numberOfPlots) || 1,
+        unitsSold: roundPlots(parseFloat(reportForm.numberOfPlots) || 1),
         ...(reportAttribution === 'REALTOR' && reportSelectedRealtorId ? { realtorId: reportSelectedRealtorId } : {}),
       };
       if (reportForm.paymentPlan === 'INSTALLMENT') {
@@ -795,7 +788,7 @@ export default function SalesPage() {
                       <td className="py-4 text-center text-sm">
                         {sale.propertyType === 'Land' ? (
                           <div>
-                            <p className="font-medium">{sale.plotsSold} plot(s)</p>
+                            <p className="font-medium">{describeUnits(sale.plotsSold, true)}</p>
                             <p className="text-xs text-muted-foreground">{formatArea(sale.sqmSold)}</p>
                           </div>
                         ) : (
@@ -1005,7 +998,7 @@ export default function SalesPage() {
                       <>
                         <div>
                           <p className="text-xs text-muted-foreground">Plots Sold</p>
-                          <p className="text-xl font-bold">{selectedSale.plotsSold}</p>
+                          <p className="text-xl font-bold">{formatPlotCount(selectedSale.plotsSold)}</p>
                         </div>
                         <div>
                           <p className="text-xs text-muted-foreground">Size</p>
@@ -1459,14 +1452,14 @@ export default function SalesPage() {
 
                 <div className="space-y-1">
                   <Label>Number of Plots / Units Sold *</Label>
-                  <Input type="number" min="1" placeholder="1" value={reportForm.numberOfPlots} onChange={(e) => updateReportForm('numberOfPlots', e.target.value)} />
+                  <Input type="number" min="0.25" step="0.25" placeholder="1 (use 0.5 for half a plot)" value={reportForm.numberOfPlots} onChange={(e) => updateReportForm('numberOfPlots', e.target.value)} />
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <Label>Size Sold ({AREA_UNITS[reportAreaUnit].shortLabel})</Label>
                     <div className="flex gap-2">
-                      <Input type="number" value={reportForm.sqmSold} onChange={(e) => updateReportForm('sqmSold', e.target.value)} className="flex-1" />
+                      <Input type="number" step="any" value={reportForm.sqmSold} onChange={(e) => updateReportForm('sqmSold', e.target.value)} className="flex-1" />
                       <AreaUnitSelect value={reportAreaUnit} onChange={handleReportAreaUnitChange} />
                     </div>
                   </div>

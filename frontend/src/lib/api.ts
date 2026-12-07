@@ -168,14 +168,65 @@ export const api = {
     return parse<T>(await authFetch(endpoint, { method: 'POST', body: formData }), 'Request failed');
   },
 
+  /**
+   * Upload files and return their URLs in the same order.
+   *
+   * The API runs on Vercel functions, which reject request bodies over ~4.5 MB.
+   * So each file goes in its own request, and videos or images over
+   * DIRECT_UPLOAD_BYTES go straight from the browser to Blob storage using a
+   * one-file token from the API. Small images still go through the API so
+   * they get resized and converted to WebP.
+   */
   async uploadFiles(endpoint: string, files: File[], fieldName = 'files'): Promise<string[]> {
-    const formData = new FormData();
-    files.forEach((file) => {
-      formData.append(fieldName, file);
-    });
-    const result: any = await parse(await authFetch(endpoint, { method: 'POST', body: formData }), 'Upload failed');
-    // Unwrap TransformInterceptor { success, data: { urls }, timestamp }
-    const inner = result?.data || result;
-    return inner?.urls || inner;
+    const folder = DIRECT_UPLOAD_FOLDERS[endpoint.replace(/^\/+/, '')];
+    return Promise.all(
+      files.map(async (file) => {
+        const isVideo = file.type.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(file.name);
+        if (folder && (isVideo || file.size > DIRECT_UPLOAD_BYTES)) {
+          return uploadDirect(folder, file);
+        }
+        const formData = new FormData();
+        formData.append(fieldName, file);
+        const result: any = await parse(await authFetch(endpoint, { method: 'POST', body: formData }), 'Upload failed');
+        // Unwrap TransformInterceptor { success, data: { urls }, timestamp }
+        const inner = result?.data || result;
+        const urls: string[] = inner?.urls || inner;
+        return urls[0];
+      }),
+    );
   },
 };
+
+/** Files above this size skip the API and upload straight to storage. */
+const DIRECT_UPLOAD_BYTES = 4 * 1024 * 1024;
+
+/** Upload endpoints whose files may go straight to storage, and their folder. */
+const DIRECT_UPLOAD_FOLDERS: Record<string, string> = {
+  'upload/gallery-images': 'gallery',
+  'upload/gallery-videos': 'gallery',
+  'upload/cms-images': 'cms',
+  'upload/property-images': 'properties',
+};
+
+const TYPE_BY_EXT: Record<string, string> = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime',
+};
+
+async function uploadDirect(folder: string, file: File): Promise<string> {
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  const contentType = (file.type || TYPE_BY_EXT[ext] || '').toLowerCase();
+  const res: any = await parse(
+    await authFetch('/upload/client-token', jsonRequest('POST', { folder, filename: file.name, contentType, size: file.size })),
+    'Upload failed',
+  );
+  const { clientToken, pathname } = res?.data || res;
+  const { put } = await import('@vercel/blob/client');
+  const blob = await put(pathname, file, {
+    access: 'public',
+    token: clientToken,
+    contentType,
+    multipart: file.size > 20 * 1024 * 1024,
+  });
+  return blob.url;
+}

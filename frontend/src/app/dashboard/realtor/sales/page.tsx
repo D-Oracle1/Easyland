@@ -30,7 +30,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { formatCurrency, formatDate, formatArea } from '@/lib/utils';
+import { formatCurrency, formatDate, formatArea, salePlots, describeUnits } from '@/lib/utils';
 import { api } from '@/lib/api';
 import { NairaSign } from '@/components/icons/naira-sign';
 import { ReceiptModal, ReceiptData } from '@/components/receipt';
@@ -122,15 +122,8 @@ export default function RealtorSalesPage() {
         // stale/inconsistent on older records.
         amount: ((Number(s.totalPaid) || 0) + (Number(s.remainingBalance) || 0)) || Number(s.salePrice) || 0,
         commission: Number(s.commissionAmount) || 0,
-        // Prefer the stored unit count; for land, fall back to plots derived
-        // from areaSold (plot = 465 sqm) so sales saved before unitsSold was
-        // captured don't read a multi-plot purchase as a single plot.
-        plotsSold: (() => {
-          const units = Number(s.unitsSold) || 1;
-          const isLand = String(s.property?.type || 'LAND').toUpperCase() === 'LAND';
-          const derived = isLand && Number(s.areaSold) > 0 ? Math.max(1, Math.round(Number(s.areaSold) / 465)) : 1;
-          return units > 1 ? units : Math.max(units, derived);
-        })(),
+        // Stored plot count (fractions allowed); legacy rows fall back to areaSold.
+        plotsSold: salePlots(s.unitsSold, s.areaSold, String(s.property?.type || 'LAND').toUpperCase() === 'LAND'),
         sqmSold: Number(s.areaSold) || 0,
         date: s.saleDate ? new Date(s.saleDate).toISOString().split('T')[0] : '',
         status: s.status || 'PENDING',
@@ -219,7 +212,7 @@ export default function RealtorSalesPage() {
         type: sale.propertyType,
         address: '',
       },
-      description: (() => { const qty = sale.plotsSold > 0 ? sale.plotsSold : 1; const isLand = (sale.propertyType || 'Land') === 'Land'; const unit = isLand ? (qty === 1 ? 'plot' : 'plots') : (qty === 1 ? 'unit' : 'units'); return `Purchase of ${qty} ${unit} of ${sale.propertyType || 'Land'} lying and situate at ${sale.property}.`; })(),
+      description: (() => { const qty = sale.plotsSold > 0 ? sale.plotsSold : 1; const isLand = (sale.propertyType || 'Land') === 'Land'; return `Purchase of ${describeUnits(qty, isLand)} of ${sale.propertyType || 'Land'} lying and situate at ${sale.property}.`; })(),
       realtorName: undefined,
       items: [
         {
@@ -462,7 +455,7 @@ export default function RealtorSalesPage() {
                       <td className="py-4 text-center text-sm">
                         {sale.propertyType === 'Land' ? (
                           <div>
-                            <p className="font-medium">{sale.plotsSold} plot(s)</p>
+                            <p className="font-medium">{describeUnits(sale.plotsSold, true)}</p>
                             <p className="text-xs text-muted-foreground">{formatArea(sale.sqmSold)}</p>
                           </div>
                         ) : (

@@ -1,9 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { MasterPrismaService } from '../../database/master-prisma.service';
 import { TenantPrismaService } from '../../database/tenant-prisma.service';
 import { CdnService, ImageOptimizeOpts } from './cdn.service';
 import { put, del } from '@vercel/blob';
+import { generateClientTokenFromReadWriteToken } from '@vercel/blob/client';
 import { v4 as uuidv4 } from 'uuid';
 import { extname } from 'path';
 
@@ -18,6 +19,21 @@ interface MulterFile {
   path: string;
   buffer: Buffer;
 }
+
+/** Folders that may receive direct browser uploads, and what each accepts. */
+const CLIENT_UPLOAD_RULES: Record<string, { types: string[]; maxBytes: number }> = {
+  gallery: {
+    types: ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'video/mp4', 'video/webm', 'video/quicktime'],
+    maxBytes: 200 * 1024 * 1024,
+  },
+  cms: { types: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], maxBytes: 25 * 1024 * 1024 },
+  properties: { types: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], maxBytes: 25 * 1024 * 1024 },
+};
+
+const EXT_BY_TYPE: Record<string, string> = {
+  'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp',
+  'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov',
+};
 
 @Injectable()
 export class UploadService {
@@ -168,6 +184,37 @@ export class UploadService {
       files.map((file) => this.uploadToBlob(file, 'gallery', file.mimetype.startsWith('image/') ? opts : undefined)),
     );
     return urls;
+  }
+
+  /**
+   * Issue a token that lets the browser upload exactly one file to a fixed,
+   * server-chosen pathname.
+   */
+  async createClientUploadToken(input: { folder?: string; filename?: string; contentType?: string; size?: number }) {
+    const folder = String(input.folder || '');
+    const rule = CLIENT_UPLOAD_RULES[folder];
+    if (!rule) throw new BadRequestException('Unsupported upload folder');
+    const contentType = String(input.contentType || '').toLowerCase();
+    if (!rule.types.includes(contentType)) {
+      throw new BadRequestException('Unsupported file type. Use JPG, PNG, WebP, GIF, MP4, WebM or MOV.');
+    }
+    const size = Number(input.size) || 0;
+    if (size > rule.maxBytes) {
+      throw new BadRequestException(`File is too large (max ${Math.round(rule.maxBytes / 1024 / 1024)} MB)`);
+    }
+    const token = process.env.BLOB_READ_WRITE_TOKEN;
+    if (!token) throw new BadRequestException('File storage is not configured');
+
+    const pathname = `${folder}/${uuidv4()}${EXT_BY_TYPE[contentType]}`;
+    const clientToken = await generateClientTokenFromReadWriteToken({
+      token,
+      pathname,
+      allowedContentTypes: [contentType],
+      maximumSizeInBytes: rule.maxBytes,
+      validUntil: Date.now() + 60 * 60 * 1000,
+      addRandomSuffix: false,
+    });
+    return { clientToken, pathname };
   }
 
   async uploadCmsFiles(files: MulterFile[]): Promise<string[]> {
