@@ -3,6 +3,7 @@ import { Inter } from 'next/font/google';
 import '@/styles/globals.css';
 import { Providers } from './providers';
 import { Toaster } from '@/components/ui/sonner';
+import { CarolPlayer } from '@/components/christmas/carol-player';
 import { SupportChatWidget } from '@/components/support/support-chat-widget';
 import { BrandingTitle } from '@/components/branding-title';
 import { BrandingGate } from '@/components/branding-gate';
@@ -110,6 +111,7 @@ export default function RootLayout({
             <BrandingTitle />
             {children}
             <SupportChatWidget />
+            <CarolPlayer />
             <PWAInstallPrompt />
           </BrandingGate>
           <Toaster position="top-right" richColors closeButton />
