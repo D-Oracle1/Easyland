@@ -202,7 +202,6 @@ function planCarol(ctx: AudioContext, out: AudioNode, carol: Carol, at: number, 
     beatPos += beats;
   }
   const total = t - at;
-  events.sort((x, y) => x.t - y.t);
 
   // harmony — pad chords in a close voicing around middle C, bass on the root
   let c = at;
@@ -237,6 +236,8 @@ function planCarol(ctx: AudioContext, out: AudioNode, carol: Carol, at: number, 
       events.push({ t: when, play: () => playSleighBells(ctx, out, when, level) });
     }
   }
+  // one time-ordered list: melody, chords, bass and bells all built on time
+  events.sort((x, y) => x.t - y.t);
   return total;
 }
 
