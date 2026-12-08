@@ -15,6 +15,8 @@ import {
   X,
   Film,
   Camera,
+  ArrowDownUp,
+  ArrowUpToLine,
 } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -25,6 +27,14 @@ import { toast } from 'sonner';
 import { api, getImageUrl } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/dashboard/page-header';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 type GalleryItemType = 'PHOTO' | 'VIDEO';
 
@@ -39,6 +49,31 @@ interface GalleryItem {
   isPublished: boolean;
   createdAt: string;
 }
+
+type SortMode = 'newest' | 'oldest' | 'photos' | 'videos';
+
+const SORT_OPTIONS: { id: SortMode; label: string; hint: string }[] = [
+  { id: 'newest', label: 'Newest first', hint: 'Latest uploads at the top' },
+  { id: 'oldest', label: 'Oldest first', hint: 'Earliest uploads at the top' },
+  { id: 'photos', label: 'Photos first', hint: 'Then videos, newest first' },
+  { id: 'videos', label: 'Videos first', hint: 'Then photos, newest first' },
+];
+
+const uploadedAt = (i: GalleryItem) => new Date(i.createdAt).getTime();
+const SORTERS: Record<SortMode, (a: GalleryItem, b: GalleryItem) => number> = {
+  newest: (a, b) => uploadedAt(b) - uploadedAt(a),
+  oldest: (a, b) => uploadedAt(a) - uploadedAt(b),
+  photos: (a, b) => (a.type === b.type ? uploadedAt(b) - uploadedAt(a) : a.type === 'PHOTO' ? -1 : 1),
+  videos: (a, b) => (a.type === b.type ? uploadedAt(b) - uploadedAt(a) : a.type === 'VIDEO' ? -1 : 1),
+};
+
+/** The admin list is paginated server-side; ask for everything. */
+const ALL_ITEMS_LIMIT = 1000;
+
+const unwrapList = (res: any): GalleryItem[] => {
+  const data = res?.data !== undefined ? res.data : res;
+  return Array.isArray(data) ? data : data?.items || [];
+};
 
 const FILTER_TABS = [
   { id: 'ALL', label: 'All', icon: ImageIcon },
@@ -58,11 +93,11 @@ export default function GalleryAdminPage() {
   const fetchItems = useCallback(async () => {
     setLoading(true);
     try {
-      const typeParam = filter !== 'ALL' ? `?type=${filter}` : '';
-      const res = await api.get<any>(`/gallery${typeParam}`);
-      const data = res?.data !== undefined ? res.data : res;
-      const list = Array.isArray(data) ? data : data?.items || [];
-      setItems(list);
+      const typeParam = filter !== 'ALL' ? `&type=${filter}` : '';
+      // Was capped at the API's default page of 50, which hid older items
+      // (and anything appended at the end) from this page entirely.
+      const res = await api.get<any>(`/gallery?limit=${ALL_ITEMS_LIMIT}${typeParam}`);
+      setItems(unwrapList(res));
     } catch {
       toast.error('Failed to load gallery items');
     } finally {
@@ -142,18 +177,63 @@ export default function GalleryAdminPage() {
     }
   };
 
+  const [sorting, setSorting] = useState(false);
+
+  /** Every item (photos and videos) in its current display order. */
+  const loadAll = async () =>
+    unwrapList(await api.get<any>(`/gallery?limit=${ALL_ITEMS_LIMIT}`));
+
+  /** Save a full display order — this is exactly what the public gallery shows. */
+  const saveOrder = (ordered: GalleryItem[]) =>
+    api.put('/gallery/reorder', ordered.map((item, i) => ({ id: item.id, order: i })));
+
+  const handleSort = async (mode: SortMode) => {
+    const option = SORT_OPTIONS.find((o) => o.id === mode)!;
+    setSorting(true);
+    try {
+      const all = await loadAll();
+      await saveOrder([...all].sort(SORTERS[mode]));
+      toast.success(`Gallery sorted: ${option.label}. The public gallery now shows this order.`);
+      await fetchItems();
+    } catch {
+      toast.error('Failed to sort the gallery');
+    } finally {
+      setSorting(false);
+    }
+  };
+
+  const handleMoveToTop = async (item: GalleryItem) => {
+    try {
+      const all = await loadAll();
+      await saveOrder([item, ...all.filter((i) => i.id !== item.id)]);
+      setItems((prev) => [item, ...prev.filter((i) => i.id !== item.id)]);
+      toast.success('Moved to the top of the gallery');
+    } catch {
+      toast.error('Failed to move item');
+      fetchItems();
+    }
+  };
+
   const handleReorder = async (id: string, direction: 'up' | 'down') => {
     const idx = items.findIndex((i) => i.id === id);
     if (idx < 0) return;
     const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
     if (swapIdx < 0 || swapIdx >= items.length) return;
+    const neighbourId = items[swapIdx].id;
 
     const updated = [...items];
     [updated[idx], updated[swapIdx]] = [updated[swapIdx], updated[idx]];
     setItems(updated);
 
     try {
-      await api.put('/gallery/reorder', updated.map((item, i) => ({ id: item.id, order: i })));
+      // Swap within the FULL list: renumbering only the visible (filtered)
+      // items used to clash with the positions of the other type.
+      const all = await loadAll();
+      const a = all.findIndex((i) => i.id === id);
+      const b = all.findIndex((i) => i.id === neighbourId);
+      if (a < 0 || b < 0) throw new Error('item missing');
+      [all[a], all[b]] = [all[b], all[a]];
+      await saveOrder(all);
     } catch {
       toast.error('Failed to reorder');
       fetchItems();
@@ -209,8 +289,8 @@ export default function GalleryAdminPage() {
         </div>
       </div>
 
-      {/* Filter tabs */}
-      <div className="flex gap-2">
+      {/* Filter tabs + sort */}
+      <div className="flex flex-wrap items-center gap-2">
         {FILTER_TABS.map((tab) => {
           const Icon = tab.icon;
           return (
@@ -226,6 +306,28 @@ export default function GalleryAdminPage() {
             </Button>
           );
         })}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="ml-auto" disabled={sorting || loading}>
+              {sorting ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <ArrowDownUp className="w-4 h-4 mr-1" />}
+              Sort gallery
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-60">
+            <DropdownMenuLabel>Display order on the website</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {SORT_OPTIONS.map((o) => (
+              <DropdownMenuItem key={o.id} onClick={() => handleSort(o.id)} className="flex flex-col items-start gap-0">
+                <span className="font-medium">{o.label}</span>
+                <span className="text-xs text-muted-foreground">{o.hint}</span>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <p className="px-2 py-1.5 text-xs text-muted-foreground">
+              Fine-tune afterwards with the arrows or &ldquo;move to top&rdquo; on each item.
+            </p>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       {/* Gallery grid */}
@@ -276,6 +378,18 @@ export default function GalleryAdminPage() {
 
                 {/* Overlay actions */}
                 <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-colors flex items-center justify-center gap-2 opacity-0 group-hover:opacity-100">
+                  {idx > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 text-white hover:bg-white/20"
+                      title="Move to top"
+                      aria-label="Move to top"
+                      onClick={() => handleMoveToTop(item)}
+                    >
+                      <ArrowUpToLine className="w-4 h-4" />
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="icon"
