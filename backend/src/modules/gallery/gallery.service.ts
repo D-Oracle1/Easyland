@@ -57,10 +57,14 @@ export class GalleryService {
   }
 
   async create(dto: CreateGalleryItemDto) {
-    const maxOrder = await this.prisma.galleryItem.aggregate({
-      _max: { order: true },
+    // New uploads go to the TOP of the gallery (lowest order). Appending them
+    // to the end buried them below every older item, so admins thought their
+    // uploads weren't showing on the site. Orders may go negative; reorder
+    // renumbers everything from 0 anyway.
+    const minOrder = await this.prisma.galleryItem.aggregate({
+      _min: { order: true },
     });
-    const nextOrder = (maxOrder._max.order ?? -1) + 1;
+    const nextOrder = (minOrder._min.order ?? 1) - 1;
 
     const item = await this.prisma.galleryItem.create({
       data: {

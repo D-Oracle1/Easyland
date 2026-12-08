@@ -87,22 +87,31 @@ export default function GalleryAdminPage() {
       try {
         const endpoint = type === 'PHOTO' ? '/upload/gallery-images' : '/upload/gallery-videos';
         const fieldName = type === 'PHOTO' ? 'images' : 'videos';
-        const urls = await api.uploadFiles(endpoint, files, fieldName);
+        const label = type === 'PHOTO' ? 'photo' : 'video';
 
-        // Create gallery items for each uploaded file
-        for (const url of urls) {
-          await api.post('/gallery', {
-            type,
-            url,
-            title: '',
-            isPublished: true,
-          });
+        // Each file on its own: one bad file no longer stops the rest, and
+        // the admin sees exactly which file failed and why.
+        const failures: string[] = [];
+        let saved = 0;
+        // last-selected first, so the batch keeps its order at the top
+        for (const file of [...files].reverse()) {
+          try {
+            if (/\.(heic|heif)$/i.test(file.name) || /image\/hei[cf]/i.test(file.type)) {
+              throw new Error('iPhone HEIC photos are not supported — choose JPG, or set Camera › Formats to "Most Compatible"');
+            }
+            const [url] = await api.uploadFiles(endpoint, [file], fieldName);
+            await api.post('/gallery', { type, url, title: '', isPublished: true });
+            saved++;
+          } catch (err: any) {
+            failures.push(`${file.name}: ${err?.message || 'upload failed'}`);
+          }
         }
 
-        toast.success(`${files.length} ${type.toLowerCase()}(s) uploaded`);
-        fetchItems();
-      } catch {
-        toast.error('Failed to upload files');
+        if (saved) {
+          toast.success(`${saved} ${label}${saved > 1 ? 's' : ''} uploaded — now at the top of the gallery`);
+          fetchItems();
+        }
+        for (const f of failures) toast.error(`Couldn't upload ${f}`, { duration: 10000 });
       } finally {
         setUploading(false);
       }
