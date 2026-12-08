@@ -4,10 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { Music, VolumeX } from 'lucide-react';
 import { isChristmasSeason } from '@/lib/season';
-import { CAROLS, parseMelody, type Carol } from './carols';
+import { CAROLS, midiToFreq, parseChords, parseMelody, type Carol } from './carols';
 
 const PREF_KEY = 'xmas-carols';
-const MASTER_VOLUME = 0.07;
+const MASTER_VOLUME = 0.16;
 const GAP_BETWEEN_SONGS_S = 3;
 
 /** Public pages only — staff working in the dashboard don't get music. */
@@ -22,63 +22,206 @@ function shuffled<T>(list: T[]): T[] {
   return a;
 }
 
-/** A soft echo so the chimes sound less dry. */
-function makeEcho(ctx: AudioContext, out: AudioNode): AudioNode {
+/** A concert-hall reverb from a generated impulse response (no audio files). */
+function makeHall(ctx: AudioContext, out: AudioNode): AudioNode {
+  const seconds = 3.2;
+  const len = Math.floor(ctx.sampleRate * seconds);
+  const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = ir.getChannelData(ch);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      // early reflections, then a smooth exponential tail
+      const early = i < ctx.sampleRate * 0.08 && Math.random() < 0.004 ? 2 : 0;
+      data[i] = ((Math.random() * 2 - 1) + early) * Math.pow(1 - t, 3.2);
+    }
+  }
   const input = ctx.createGain();
-  const delay = ctx.createDelay(1);
-  delay.delayTime.value = 0.28;
-  const feedback = ctx.createGain();
-  feedback.gain.value = 0.28;
+  const convolver = ctx.createConvolver();
+  convolver.buffer = ir;
+  const dry = ctx.createGain();
+  dry.gain.value = 0.8;
   const wet = ctx.createGain();
-  wet.gain.value = 0.35;
-  input.connect(out);
-  input.connect(delay);
-  delay.connect(feedback);
-  feedback.connect(delay);
-  delay.connect(wet);
-  wet.connect(out);
+  wet.gain.value = 0.55;
+  input.connect(dry).connect(out);
+  input.connect(convolver).connect(wet).connect(out);
   return input;
 }
 
-/** A music-box / bell-like tone: sine + quiet octave + triangle body. */
-function playNote(ctx: AudioContext, out: AudioNode, freq: number, start: number, length: number) {
-  const env = ctx.createGain();
-  const end = start + Math.max(length, 0.25) + 0.6;
-  env.gain.setValueAtTime(0.0001, start);
-  env.gain.exponentialRampToValueAtTime(1, start + 0.015);
-  env.gain.exponentialRampToValueAtTime(0.35, start + 0.25);
-  env.gain.exponentialRampToValueAtTime(0.0001, end);
-  env.connect(out);
+let noiseBuffer: AudioBuffer | null = null;
+function getNoise(ctx: AudioContext): AudioBuffer {
+  if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) return noiseBuffer;
+  const buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  noiseBuffer = buf;
+  return buf;
+}
 
-  const partials: [OscillatorType, number, number][] = [
-    ['sine', 1, 0.6],
-    ['triangle', 1, 0.25],
-    ['sine', 2, 0.12],
-    ['sine', 0.5, 0.18], // soft lower octave for warmth
+/**
+ * Celesta / glockenspiel lead: struck-bar partials (slightly inharmonic, each
+ * decaying at its own rate) plus a short mallet "tick" at the attack.
+ */
+function playCelesta(ctx: AudioContext, out: AudioNode, freq: number, start: number, length: number, velocity: number) {
+  const ring = Math.min(2.6, Math.max(1.1, length + 0.9));
+  const partials: [number, number, number][] = [
+    // ratio, level, decay seconds
+    [1, 0.55, ring],
+    [2, 0.22, ring * 0.55],
+    [3.01, 0.08, ring * 0.3],
+    [4.16, 0.06, ring * 0.18],
+    [0.5, 0.1, ring * 0.7], // body resonance
   ];
-  for (const [type, ratio, level] of partials) {
+  for (const [ratio, level, decay] of partials) {
     const osc = ctx.createOscillator();
-    osc.type = type;
+    osc.type = 'sine';
     osc.frequency.value = freq * ratio;
     const g = ctx.createGain();
-    g.gain.value = level;
-    osc.connect(g);
-    g.connect(env);
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.exponentialRampToValueAtTime(level * velocity, start + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + decay);
+    osc.connect(g).connect(out);
     osc.start(start);
-    osc.stop(end + 0.05);
+    osc.stop(start + decay + 0.05);
+  }
+  // mallet tick
+  const tick = ctx.createBufferSource();
+  tick.buffer = getNoise(ctx);
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.value = Math.min(9000, freq * 4);
+  bp.Q.value = 1.2;
+  const tg = ctx.createGain();
+  tg.gain.setValueAtTime(0.12 * velocity, start);
+  tg.gain.exponentialRampToValueAtTime(0.0001, start + 0.03);
+  tick.connect(bp).connect(tg).connect(out);
+  tick.start(start, Math.random() * 0.5, 0.04);
+}
+
+/** Warm string-ensemble / choir pad: detuned saws, soft filter, slow bow. */
+function playPad(ctx: AudioContext, out: AudioNode, freq: number, start: number, length: number) {
+  const attack = Math.min(0.35, length * 0.4);
+  const release = 0.9;
+  const end = start + length;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 1400;
+  filter.Q.value = 0.4;
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0, start);
+  env.gain.linearRampToValueAtTime(0.06, start + attack);
+  env.gain.setValueAtTime(0.06, end);
+  env.gain.linearRampToValueAtTime(0, end + release);
+  filter.connect(env).connect(out);
+  const vibrato = ctx.createOscillator();
+  vibrato.frequency.value = 5.2;
+  const vibDepth = ctx.createGain();
+  vibDepth.gain.value = freq * 0.0035;
+  vibrato.connect(vibDepth);
+  vibrato.start(start);
+  vibrato.stop(end + release + 0.05);
+  for (const detune of [-9, 0, 8]) {
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.value = freq;
+    osc.detune.value = detune;
+    vibDepth.connect(osc.frequency);
+    osc.connect(filter);
+    osc.start(start);
+    osc.stop(end + release + 0.05);
   }
 }
 
-/** Schedule a whole carol; returns its length in seconds. */
+/** Plucked upright-bass style note. */
+function playBass(ctx: AudioContext, out: AudioNode, freq: number, start: number, length: number) {
+  const decay = Math.min(1.6, length + 0.3);
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(900, start);
+  filter.frequency.exponentialRampToValueAtTime(220, start + 0.25);
+  const env = ctx.createGain();
+  env.gain.setValueAtTime(0.0001, start);
+  env.gain.exponentialRampToValueAtTime(0.32, start + 0.01);
+  env.gain.exponentialRampToValueAtTime(0.0001, start + decay);
+  filter.connect(env).connect(out);
+  for (const [type, level] of [['triangle', 1], ['sine', 0.6]] as [OscillatorType, number][]) {
+    const osc = ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.value = level;
+    osc.connect(g).connect(filter);
+    osc.start(start);
+    osc.stop(start + decay + 0.05);
+  }
+}
+
+/** A shake of sleigh bells: a cluster of bright metallic jingles. */
+function playSleighBells(ctx: AudioContext, out: AudioNode, start: number, level: number) {
+  for (let k = 0; k < 3; k++) {
+    const t = start + k * 0.012 + Math.random() * 0.01;
+    const src = ctx.createBufferSource();
+    src.buffer = getNoise(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.value = 6500 + Math.random() * 3500;
+    hp.Q.value = 6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(level, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    src.connect(hp).connect(g).connect(out);
+    src.start(t, Math.random() * 0.7, 0.2);
+  }
+}
+
+/** Schedule a whole harmonised carol; returns its length in seconds. */
 function scheduleCarol(ctx: AudioContext, out: AudioNode, carol: Carol, at: number): number {
   const beat = 60 / carol.bpm;
+  const human = () => (Math.random() - 0.5) * 0.012; // a player, not a sequencer
+
+  // melody — celesta, an octave up, accented on the downbeat
   let t = at;
+  let beatPos = 0;
   for (const { freq, beats } of parseMelody(carol.melody)) {
     const length = beats * beat;
-    if (freq) playNote(ctx, out, freq, t, length * 0.9);
+    if (freq) {
+      const downbeat = Math.abs(beatPos % carol.meter) < 0.01;
+      const velocity = (downbeat ? 1 : 0.82) * (0.92 + Math.random() * 0.08);
+      playCelesta(ctx, out, freq * 2, t + human(), length, velocity);
+    }
     t += length;
+    beatPos += beats;
   }
-  return t - at;
+  const total = t - at;
+
+  // harmony — pad chords in a close voicing around middle C, bass on the root
+  let c = at;
+  for (const { root, intervals, beats } of parseChords(carol.chords)) {
+    const length = beats * beat;
+    if (root !== null) {
+      for (const iv of intervals) {
+        let midi = root + iv;
+        while (midi < 55) midi += 12; // keep the voicing between G3 and F#4
+        while (midi > 66) midi -= 12;
+        playPad(ctx, out, midiToFreq(midi), c, length);
+      }
+      // bass: root, plus the fifth on the half-bar for longer chords
+      const bassRoot = midiToFreq(root - 12);
+      const half = Math.min(beats, carol.meter / 2 >= 2 ? carol.meter / 2 : beats);
+      playBass(ctx, out, bassRoot, c + human(), half * beat);
+      if (beats > half) playBass(ctx, out, midiToFreq(root - 12 + 7), c + half * beat + human(), (beats - half) * beat);
+    }
+    c += length;
+  }
+
+  // sleigh bells on every beat, a lighter shake on the off-beats
+  if (carol.sleighBells) {
+    for (let b = 0; b * beat < total - beat; b += 0.5) {
+      playSleighBells(ctx, out, at + b * beat + human(), b % 1 === 0 ? 0.09 : 0.04);
+    }
+  }
+  return total;
 }
 
 /**
@@ -95,7 +238,8 @@ export function CarolPlayer() {
 
   const ctxRef = useRef<AudioContext | null>(null);
   const masterRef = useRef<AudioNode | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const nextAtRef = useRef(0);
   const queueRef = useRef<Carol[]>([]);
   const startedRef = useRef(false);
 
@@ -107,6 +251,7 @@ export function CarolPlayer() {
     } catch { /* storage blocked */ }
   }, []);
 
+  /** Queue the next carol on the audio clock (which stops while suspended). */
   const playNext = useCallback(() => {
     const ctx = ctxRef.current;
     const master = masterRef.current;
@@ -114,8 +259,9 @@ export function CarolPlayer() {
     if (queueRef.current.length === 0) queueRef.current = shuffled(CAROLS);
     const carol = queueRef.current.shift()!;
     setTitle(carol.title);
-    const length = scheduleCarol(ctx, master, carol, ctx.currentTime + 0.1);
-    timerRef.current = setTimeout(playNext, (length + GAP_BETWEEN_SONGS_S) * 1000);
+    const at = Math.max(ctx.currentTime + 0.1, nextAtRef.current);
+    const length = scheduleCarol(ctx, master, carol, at);
+    nextAtRef.current = at + length + GAP_BETWEEN_SONGS_S;
   }, []);
 
   const start = useCallback(async () => {
@@ -123,16 +269,24 @@ export function CarolPlayer() {
       const Ctx = window.AudioContext || (window as any).webkitAudioContext;
       if (!Ctx) return;
       const ctx: AudioContext = new Ctx();
+      // gentle compression keeps the mix even and quiet in the background
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -18;
+      comp.ratio.value = 3;
       const master = ctx.createGain();
       master.gain.value = MASTER_VOLUME;
-      master.connect(ctx.destination);
+      comp.connect(master).connect(ctx.destination);
       ctxRef.current = ctx;
-      masterRef.current = makeEcho(ctx, master);
+      masterRef.current = makeHall(ctx, comp);
     }
     await ctxRef.current.resume().catch(() => {});
     if (!startedRef.current) {
       startedRef.current = true;
       playNext();
+      timerRef.current = setInterval(() => {
+        const ctx = ctxRef.current;
+        if (ctx && ctx.state === 'running' && ctx.currentTime >= nextAtRef.current - 1.5) playNext();
+      }, 500);
     }
     setPlaying(true);
   }, [playNext]);
@@ -173,7 +327,7 @@ export function CarolPlayer() {
   }, [playing]);
 
   useEffect(() => () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
+    if (timerRef.current) clearInterval(timerRef.current);
     ctxRef.current?.close().catch(() => {});
   }, []);
 

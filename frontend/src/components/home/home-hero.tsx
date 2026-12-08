@@ -155,7 +155,13 @@ export function HomeHero({
           <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
 
           {/* Festive season: fireworks over the photo, under the headline */}
-          {festive && <Fireworks />}
+          {festive && (
+            <>
+              {/* a dusk sky so the fireworks glow like they would at night */}
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#060b24]/70 via-[#0a1033]/35 to-transparent" />
+              <Fireworks />
+            </>
+          )}
 
           {/* Category tabs cut into the top-right corner */}
           <div
