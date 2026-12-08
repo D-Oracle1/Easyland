@@ -24,7 +24,7 @@ function shuffled<T>(list: T[]): T[] {
 
 /** A concert-hall reverb from a generated impulse response (no audio files). */
 function makeHall(ctx: AudioContext, out: AudioNode): AudioNode {
-  const seconds = 3.2;
+  const seconds = 2.6;
   const len = Math.floor(ctx.sampleRate * seconds);
   const ir = ctx.createBuffer(2, len, ctx.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
@@ -175,8 +175,15 @@ function playSleighBells(ctx: AudioContext, out: AudioNode, start: number, level
   }
 }
 
-/** Schedule a whole harmonised carol; returns its length in seconds. */
-function scheduleCarol(ctx: AudioContext, out: AudioNode, carol: Carol, at: number): number {
+/** A note waiting to be built: audio nodes are created just ahead of time. */
+interface NoteEvent { t: number; play: () => void }
+
+/**
+ * Plan a whole harmonised carol as timed events (cheap — no audio nodes yet);
+ * returns its length in seconds. Events are built ~2 s before they sound, so
+ * the page never stalls creating hundreds of nodes at once.
+ */
+function planCarol(ctx: AudioContext, out: AudioNode, carol: Carol, at: number, events: NoteEvent[]): number {
   const beat = 60 / carol.bpm;
   const human = () => (Math.random() - 0.5) * 0.012; // a player, not a sequencer
 
@@ -188,12 +195,14 @@ function scheduleCarol(ctx: AudioContext, out: AudioNode, carol: Carol, at: numb
     if (freq) {
       const downbeat = Math.abs(beatPos % carol.meter) < 0.01;
       const velocity = (downbeat ? 1 : 0.82) * (0.92 + Math.random() * 0.08);
-      playCelesta(ctx, out, freq * 2, t + human(), length, velocity);
+      const when = t + human();
+      events.push({ t: when, play: () => playCelesta(ctx, out, freq * 2, when, length, velocity) });
     }
     t += length;
     beatPos += beats;
   }
   const total = t - at;
+  events.sort((x, y) => x.t - y.t);
 
   // harmony — pad chords in a close voicing around middle C, bass on the root
   let c = at;
@@ -204,13 +213,18 @@ function scheduleCarol(ctx: AudioContext, out: AudioNode, carol: Carol, at: numb
         let midi = root + iv;
         while (midi < 55) midi += 12; // keep the voicing between G3 and F#4
         while (midi > 66) midi -= 12;
-        playPad(ctx, out, midiToFreq(midi), c, length);
+        const when = c;
+        events.push({ t: when, play: () => playPad(ctx, out, midiToFreq(midi), when, length) });
       }
       // bass: root, plus the fifth on the half-bar for longer chords
       const bassRoot = midiToFreq(root - 12);
       const half = Math.min(beats, carol.meter / 2 >= 2 ? carol.meter / 2 : beats);
-      playBass(ctx, out, bassRoot, c + human(), half * beat);
-      if (beats > half) playBass(ctx, out, midiToFreq(root - 12 + 7), c + half * beat + human(), (beats - half) * beat);
+      const b1 = c + human();
+      events.push({ t: b1, play: () => playBass(ctx, out, bassRoot, b1, half * beat) });
+      if (beats > half) {
+        const b2 = c + half * beat + human();
+        events.push({ t: b2, play: () => playBass(ctx, out, midiToFreq(root - 12 + 7), b2, (beats - half) * beat) });
+      }
     }
     c += length;
   }
@@ -218,7 +232,9 @@ function scheduleCarol(ctx: AudioContext, out: AudioNode, carol: Carol, at: numb
   // sleigh bells on every beat, a lighter shake on the off-beats
   if (carol.sleighBells) {
     for (let b = 0; b * beat < total - beat; b += 0.5) {
-      playSleighBells(ctx, out, at + b * beat + human(), b % 1 === 0 ? 0.09 : 0.04);
+      const when = at + b * beat + human();
+      const level = b % 1 === 0 ? 0.09 : 0.04;
+      events.push({ t: when, play: () => playSleighBells(ctx, out, when, level) });
     }
   }
   return total;
@@ -240,6 +256,7 @@ export function CarolPlayer() {
   const masterRef = useRef<AudioNode | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const nextAtRef = useRef(0);
+  const eventsRef = useRef<NoteEvent[]>([]);
   const queueRef = useRef<Carol[]>([]);
   const startedRef = useRef(false);
 
@@ -260,7 +277,9 @@ export function CarolPlayer() {
     const carol = queueRef.current.shift()!;
     setTitle(carol.title);
     const at = Math.max(ctx.currentTime + 0.1, nextAtRef.current);
-    const length = scheduleCarol(ctx, master, carol, at);
+    const events: NoteEvent[] = [];
+    const length = planCarol(ctx, master, carol, at, events);
+    eventsRef.current.push(...events);
     nextAtRef.current = at + length + GAP_BETWEEN_SONGS_S;
   }, []);
 
@@ -282,11 +301,21 @@ export function CarolPlayer() {
     await ctxRef.current.resume().catch(() => {});
     if (!startedRef.current) {
       startedRef.current = true;
-      playNext();
-      timerRef.current = setInterval(() => {
+      // the first carol starts 0.5 s out so its opening notes are built in time
+      nextAtRef.current = ctxRef.current.currentTime + 0.5;
+      const tick = () => {
         const ctx = ctxRef.current;
-        if (ctx && ctx.state === 'running' && ctx.currentTime >= nextAtRef.current - 1.5) playNext();
-      }, 500);
+        if (!ctx || ctx.state !== 'running') return;
+        if (ctx.currentTime >= nextAtRef.current - 1.5) playNext();
+        // build the notes due in the next 2 s
+        const due = ctx.currentTime + 2;
+        const queue = eventsRef.current;
+        let i = 0;
+        while (i < queue.length && queue[i].t <= due) queue[i++].play();
+        if (i) queue.splice(0, i);
+      };
+      tick();
+      timerRef.current = setInterval(tick, 250);
     }
     setPlaying(true);
   }, [playNext]);

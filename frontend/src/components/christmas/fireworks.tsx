@@ -57,7 +57,9 @@ export function Fireworks({ className }: { className?: string }) {
     let height = 0;
     let scale = 1; // shell size relative to the panel
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // 1x pixels: soft glowing sparks don't need retina sharpness, and it
+      // cuts the per-frame blending work by up to 4x on high-DPI screens
+      const dpr = 1;
       width = canvas.clientWidth;
       height = canvas.clientHeight;
       canvas.width = Math.round(width * dpr);
@@ -72,7 +74,11 @@ export function Fireworks({ className }: { className?: string }) {
     const rockets: Rocket[] = [];
     const sparks: Spark[] = [];
     const flashes: Flash[] = [];
-    const MAX_SPARKS = 2600;
+    // Spark budget scales with the device; lowered further if frames run slow.
+    const lowEnd = (navigator.hardwareConcurrency || 4) <= 4 || width < 640;
+    let quality = lowEnd ? 0.55 : 0.8;
+    const MAX_SPARKS = lowEnd ? 700 : 1200;
+    const n = (count: number) => Math.max(12, Math.round(count * quality));
     const rand = (a: number, b: number) => a + Math.random() * (b - a);
     const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)];
     const rgba = ([r, g, b]: [number, number, number], a: number) => `rgba(${r},${g},${b},${a})`;
@@ -126,9 +132,9 @@ export function Fireworks({ className }: { className?: string }) {
 
       switch (r.shape) {
         case 'peony': {
-          const n = Math.round(rand(140, 190));
+          const count = n(rand(140, 190));
           const power = rand(5.2, 6.6) * S;
-          for (let i = 0; i < n; i++) {
+          for (let i = 0; i < count; i++) {
             const [dx, dy] = sphereDir();
             addSpark({ ...base, x: r.x, y: r.y, vx: dx * power, vy: dy * power,
               life: 1, decay: rand(0.010, 0.015), drag: 0.955, gravity: 0.05,
@@ -137,16 +143,16 @@ export function Fireworks({ className }: { className?: string }) {
           break;
         }
         case 'chrysanthemum': {
-          const n = Math.round(rand(110, 150));
+          const count = n(rand(110, 150));
           const power = rand(5.5, 7) * S;
-          for (let i = 0; i < n; i++) {
+          for (let i = 0; i < count; i++) {
             const [dx, dy] = sphereDir();
             addSpark({ ...base, trail: true, x: r.x, y: r.y, vx: dx * power, vy: dy * power,
               life: 1, decay: rand(0.009, 0.013), drag: 0.957, gravity: 0.05,
               color: r.color, width: rand(1.6, 2.2) });
           }
           // a second, inner "pistil" of another colour
-          for (let i = 0; i < 50; i++) {
+          for (let i = 0, m = n(50); i < m; i++) {
             const [dx, dy] = sphereDir();
             addSpark({ ...base, x: r.x, y: r.y, vx: dx * power * 0.45, vy: dy * power * 0.45,
               life: 1, decay: rand(0.016, 0.022), drag: 0.95, gravity: 0.04,
@@ -155,9 +161,9 @@ export function Fireworks({ className }: { className?: string }) {
           break;
         }
         case 'willow': {
-          const n = Math.round(rand(120, 160));
+          const count = n(rand(120, 160));
           const power = rand(4.6, 5.8) * S;
-          for (let i = 0; i < n; i++) {
+          for (let i = 0; i < count; i++) {
             const [dx, dy] = sphereDir();
             addSpark({ ...base, trail: true, twinkle: Math.random() < 0.3, x: r.x, y: r.y,
               vx: dx * power, vy: dy * power,
@@ -167,12 +173,12 @@ export function Fireworks({ className }: { className?: string }) {
           break;
         }
         case 'ring': {
-          const n = 80;
+          const count = n(80);
           const power = rand(5, 6) * S;
           const tilt = rand(0.35, 1);
           const rot = rand(0, Math.PI);
-          for (let i = 0; i < n; i++) {
-            const a = (Math.PI * 2 * i) / n;
+          for (let i = 0; i < count; i++) {
+            const a = (Math.PI * 2 * i) / count;
             const ex = Math.cos(a), ey = Math.sin(a) * tilt;
             addSpark({ ...base, x: r.x, y: r.y,
               vx: (ex * Math.cos(rot) - ey * Math.sin(rot)) * power,
@@ -180,7 +186,7 @@ export function Fireworks({ className }: { className?: string }) {
               life: 1, decay: rand(0.011, 0.014), drag: 0.955, gravity: 0.045,
               color: r.color, width: 2.2 });
           }
-          for (let i = 0; i < 40; i++) {
+          for (let i = 0, m = n(40); i < m; i++) {
             const [dx, dy] = sphereDir();
             addSpark({ ...base, twinkle: true, x: r.x, y: r.y, vx: dx * power * 0.35, vy: dy * power * 0.35,
               life: 1, decay: rand(0.014, 0.02), drag: 0.95, gravity: 0.04, color: r.color2, width: 1.8 });
@@ -192,7 +198,7 @@ export function Fireworks({ className }: { className?: string }) {
           const power = rand(5.8, 7) * S;
           for (let i = 0; i < arms; i++) {
             const a = (Math.PI * 2 * i) / arms + rand(-0.1, 0.1);
-            for (let k = 0; k < 9; k++) {
+            for (let k = 0, m = quality < 0.7 ? 6 : 9; k < m; k++) {
               const p = power * (1 - k * 0.045);
               addSpark({ ...base, trail: k === 0, x: r.x, y: r.y,
                 vx: Math.cos(a) * p + rand(-0.15, 0.15), vy: Math.sin(a) * p + rand(-0.15, 0.15),
@@ -203,9 +209,9 @@ export function Fireworks({ className }: { className?: string }) {
           break;
         }
         case 'crackle': {
-          const n = Math.round(rand(90, 120));
+          const count = n(rand(90, 120));
           const power = rand(5, 6.2) * S;
-          for (let i = 0; i < n; i++) {
+          for (let i = 0; i < count; i++) {
             const [dx, dy] = sphereDir();
             addSpark({ ...base, crackle: true, x: r.x, y: r.y, vx: dx * power, vy: dy * power,
               life: 1, decay: rand(0.012, 0.016), drag: 0.955, gravity: 0.05,
@@ -222,68 +228,110 @@ export function Fireworks({ className }: { className?: string }) {
     let nextLaunch = 0;
     let last = 0;
 
+    /** Physics only — drawing happens once per frame, batched. */
     const step = () => {
-      // rockets: sparkling gold tail, drifting up, burst at their height
+      // rockets: drifting up with a sparkling gold tail, burst at their height
       for (let i = rockets.length - 1; i >= 0; i--) {
         const r = rockets[i];
-        const ox = r.x, oy = r.y;
         r.x += r.vx + rand(-0.25, 0.25);
         r.y += r.vy;
         r.vy += 0.07;
-        ctx.strokeStyle = 'rgba(255,225,170,0.95)';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(r.x, r.y); ctx.stroke();
-        if (Math.random() < 0.8) {
+        if (Math.random() < 0.5) {
           addSpark({ x: r.x, y: r.y, vx: rand(-0.6, 0.6), vy: rand(0.5, 1.6),
             life: rand(0.4, 0.7), decay: rand(0.03, 0.05), drag: 0.92, gravity: 0.04,
             color: GOLD, width: 1.2, trail: false, crackle: false, twinkle: true });
         }
         if (r.y <= r.targetY || r.vy >= -0.4) {
           explode(r);
-          rockets.splice(i, 1);
+          rockets[i] = rockets[rockets.length - 1];
+          rockets.pop();
         }
       }
 
-      // sparks: drag + gravity, drawn as motion streaks
-      for (let i = sparks.length - 1; i >= 0; i--) {
+      // sparks: drag + gravity; dead ones removed by in-place compaction
+      let keep = 0;
+      const count = sparks.length; // sparks born this step are kept as-is
+      for (let i = 0; i < count; i++) {
         const s = sparks[i];
-        s.px = s.x; s.py = s.y;
         s.vx *= s.drag;
         s.vy = s.vy * s.drag + s.gravity;
         s.x += s.vx;
         s.y += s.vy;
         s.life -= s.decay;
         if (s.life <= 0) {
-          if (s.crackle && sparks.length < MAX_SPARKS) {
+          if (s.crackle) {
             // pop into a little cluster of glitter
-            for (let k = 0; k < 4; k++) {
+            for (let k = 0; k < 3; k++) {
               addSpark({ x: s.x, y: s.y, vx: rand(-1.4, 1.4), vy: rand(-1.4, 1.4),
                 life: rand(0.35, 0.55), decay: rand(0.04, 0.07), drag: 0.9, gravity: 0.03,
                 color: [255, 250, 230], width: 1.4, trail: false, crackle: false, twinkle: true });
             }
           }
-          sparks.splice(i, 1);
           continue;
         }
-        if (s.trail && Math.random() < 0.35) {
+        if (s.trail && Math.random() < 0.18 * quality) {
           addSpark({ x: s.x, y: s.y, vx: s.vx * 0.15, vy: s.vy * 0.15 + 0.2,
             life: 0.45, decay: rand(0.03, 0.05), drag: 0.9, gravity: 0.02,
             color: GOLD, width: 1, trail: false, crackle: false, twinkle: true });
         }
-        let alpha = Math.min(1, s.life * 1.4);
-        if (s.twinkle && Math.random() < 0.35) alpha *= 0.15;
-        const c = burnColor(s.color, s.life);
-        ctx.strokeStyle = rgba(c, alpha);
-        ctx.lineWidth = s.width;
-        ctx.beginPath(); ctx.moveTo(s.px, s.py); ctx.lineTo(s.x, s.y); ctx.stroke();
+        sparks[keep++] = s;
       }
+      // move sparks born during this step down after the survivors
+      for (let i = count; i < sparks.length; i++) sparks[keep++] = sparks[i];
+      sparks.length = keep;
     };
+
+    // Sparks sharing a colour, brightness and width are drawn as ONE path:
+    // a few dozen stroke() calls per frame instead of a thousand or more.
+    const buckets = new Map<string, number[]>();
+    const draw = () => {
+      for (const list of buckets.values()) list.length = 0;
+      for (const s of sparks) {
+        const lifeQ = Math.round(s.life * 10) / 10;
+        let alpha = Math.min(1, lifeQ * 1.4);
+        if (s.twinkle && Math.random() < 0.35) alpha *= 0.15;
+        const c = burnColor(s.color, lifeQ);
+        const key = `${c[0] | 0},${c[1] | 0},${c[2] | 0},${Math.round(alpha * 10) / 10}|${Math.round(s.width)}`;
+        let list = buckets.get(key);
+        if (!list) { list = []; buckets.set(key, list); }
+        list.push(s.px, s.py, s.x, s.y);
+        s.px = s.x; s.py = s.y;
+      }
+      for (const [key, list] of buckets) {
+        if (!list.length) continue;
+        const [color, w] = key.split('|');
+        ctx.strokeStyle = `rgba(${color})`;
+        ctx.lineWidth = Number(w);
+        ctx.beginPath();
+        for (let i = 0; i < list.length; i += 4) {
+          ctx.moveTo(list[i], list[i + 1]);
+          ctx.lineTo(list[i + 2], list[i + 3]);
+        }
+        ctx.stroke();
+      }
+      if (buckets.size > 400) buckets.clear();
+
+      // rocket heads
+      ctx.strokeStyle = 'rgba(255,225,170,0.95)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (const r of rockets) { ctx.moveTo(r.x - r.vx * 2, r.y - r.vy * 2); ctx.lineTo(r.x, r.y); }
+      ctx.stroke();
+    };
+
+    // If frames run slow anyway, quietly lower the spark budget.
+    let slowFrames = 0;
 
     const frame = (now: number) => {
       if (!running) return;
-      // run physics at ~60 steps/s regardless of the display's refresh rate
-      const steps = Math.min(3, Math.max(1, Math.round((now - last) / 16.7)));
+      const dt = now - last;
       last = now;
+      if (dt > 24 && dt < 200) slowFrames++;
+      else if (slowFrames > 0) slowFrames--;
+      if (slowFrames > 30 && quality > 0.3) { quality *= 0.8; slowFrames = 0; }
+      // ~60 physics steps/s whatever the refresh rate; never more than 2 per
+      // frame, so a slow device isn't asked to do even more work
+      const steps = Math.min(2, Math.max(1, Math.round(dt / 16.7)));
 
       // fade the previous frame: leaves glowing trails behind every spark
       ctx.globalCompositeOperation = 'destination-out';
@@ -302,6 +350,7 @@ export function Fireworks({ className }: { className?: string }) {
       }
 
       for (let k = 0; k < steps; k++) step();
+      draw();
 
       // burst flashes: a short bloom of coloured light around each shell
       for (let i = flashes.length - 1; i >= 0; i--) {
@@ -313,7 +362,7 @@ export function Fireworks({ className }: { className?: string }) {
         ctx.fillStyle = g;
         ctx.fillRect(f.x - f.r, f.y - f.r, f.r * 2, f.r * 2);
         f.life -= 0.12;
-        if (f.life <= 0) flashes.splice(i, 1);
+        if (f.life <= 0) { flashes[i] = flashes[flashes.length - 1]; flashes.pop(); }
       }
 
       ctx.globalCompositeOperation = 'source-over';
