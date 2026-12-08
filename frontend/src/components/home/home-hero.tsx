@@ -9,6 +9,8 @@ import { Search, MapPin, ArrowUpRight, ChevronRight, LandPlot, Home, Plus } from
 import { getImageUrl } from '@/lib/api';
 import { propertyHref } from '@/lib/property-url';
 import { CATEGORY_TYPES, CATEGORY_LABELS, categoryOf, type PropertyCategory } from '@/lib/property-categories';
+import { isChristmasSeason } from '@/lib/season';
+import { Fireworks } from '@/components/christmas/fireworks';
 
 type Listings = Record<PropertyCategory, { items: any[]; total: number }>;
 
@@ -83,6 +85,9 @@ export function HomeHero({
   const images = Array.from(new Set(raw.length ? raw.map(abs) : PLACEHOLDER_HERO_IMAGES));
 
   const [slide, setSlide] = useState(0);
+  // Client-only so server and client markup always match.
+  const [festive, setFestive] = useState(false);
+  useEffect(() => { setFestive(isChristmasSeason()); }, []);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const start = useCallback(() => {
     if (images.length <= 1) return;
@@ -148,6 +153,9 @@ export function HomeHero({
           {/* Darken the left/bottom so the headline reads on any photo */}
           <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/55 to-black/10 md:via-black/45" />
           <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
+
+          {/* Festive season: fireworks over the photo, under the headline */}
+          {festive && <Fireworks />}
 
           {/* Category tabs cut into the top-right corner */}
           <div

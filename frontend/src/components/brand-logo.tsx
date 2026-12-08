@@ -1,8 +1,6 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import { isChristmasSeason } from '@/lib/season';
-import { SantaHat } from '@/components/christmas/santa-hat';
 
 /**
  * The company logo exactly as it appears on the installed app icon: the logo
@@ -28,7 +26,7 @@ export function BrandLogo({
   className?: string;
 }) {
   if (!src) return null;
-  const img = (
+  return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
       src={APP_ICON_TILE}
@@ -37,32 +35,5 @@ export function BrandLogo({
       height={192}
       className={cn('aspect-square object-contain', className)}
     />
-  );
-  if (!isChristmasSeason()) return img;
-
-  // Festive season: a Santa hat on the logo. Margin/shrink classes move to the
-  // wrapper so the logo keeps its place in the layout.
-  const classes = (className || '').split(/\s+/).filter(Boolean);
-  const isOuter = (c: string) => /^-?m[xytrbl]?-/.test(c) || c === 'shrink-0';
-  const outer = classes.filter(isOuter);
-  const inner = classes.filter((c) => !isOuter(c));
-  return (
-    <span
-      className={cn(
-        'relative inline-flex shrink-0 align-middle',
-        outer.includes('mx-auto') && 'flex w-fit',
-        outer,
-      )}
-    >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={APP_ICON_TILE}
-        alt={alt ?? ''}
-        width={192}
-        height={192}
-        className={cn('aspect-square object-contain', inner)}
-      />
-      <SantaHat className="absolute -right-[22%] -top-[40%] w-[78%] rotate-[24deg]" />
-    </span>
   );
 }
