@@ -35,13 +35,15 @@ export const CAROLS: Carol[] = [
     bpm: 150,
     meter: 3,
     sleighBells: true,
-    chords: 'R:1 G:3 C:3 A7:3 D:3 B7:3 Em:3 C:1 D7:2 G:3',
+    chords: 'R:1 G:3 C:3 A7:3 D:3 B7:3 Em:3 C:1 D7:2 G:3 G:3 D:3 Em:2 A7:1 D:3 G:3 G:3 C:1 D7:2 G:3',
     melody: `
       D4:1
       G4:1 G4:0.5 A4:0.5 G4:0.5 F#4:0.5  E4:1 E4:1 E4:1
       A4:1 A4:0.5 B4:0.5 A4:0.5 G4:0.5  F#4:1 D4:1 D4:1
       B4:1 B4:0.5 C5:0.5 B4:0.5 A4:0.5  G4:1 E4:1 D4:0.5 D4:0.5
-      E4:1 A4:1 F#4:1  G4:3`,
+      E4:1 A4:1 F#4:1  G4:2 D4:1
+      G4:1 G4:1 G4:1  F#4:2 F#4:1  G4:1 F#4:1 E4:1  D4:2 A4:1
+      B4:1 A4:1 G4:1  D5:1 D4:1 D4:0.5 D4:0.5  E4:1 A4:1 F#4:1  G4:3`,
   },
   {
     title: 'Silent Night',
