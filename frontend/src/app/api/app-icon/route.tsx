@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { ImageResponse } from 'next/og';
-import { MASKABLE_BG, MASKABLE_LOGO_RATIO } from '@/lib/brand-colors';
+import { FESTIVE_MASKABLE_RATIO, MASKABLE_BG, MASKABLE_LOGO_RATIO, isFestiveNow } from '@/lib/brand-colors';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').trim();
 
@@ -45,6 +45,33 @@ export async function GET(req: NextRequest) {
     } catch {
       /* fall back to the initial */
     }
+  }
+
+  // Festive season (1 Dec – 6 Jan): the wreath logo replaces the tile on every
+  // icon — favicon, installed-app icon, Apple icon and splash. Installed apps
+  // pick it up because the icon content (and the manifest's icon URLs) change.
+  if (isFestiveNow()) {
+    const rounded = url.searchParams.get('rounded') === '1' && !maskable;
+    const wreath = new URL('/brand/festive-logo-512.png', url.origin).toString();
+    // Transparent for favicon/"any"/splash; solid green where the platform needs
+    // a full square (maskable = Android home screen, plain = Apple touch icon).
+    const filled = !bare && !rounded;
+    const ratio = bare || rounded ? 1 : maskable ? FESTIVE_MASKABLE_RATIO : 0.92;
+    const px = Math.round(size * ratio);
+    return new ImageResponse(
+      (
+        <div
+          style={{
+            width: size, height: size, display: 'flex', alignItems: 'center', justifyContent: 'center',
+            background: filled ? (maskable ? MASKABLE_BG : `linear-gradient(145deg, ${FROM} 0%, #166534 45%, ${TO} 100%)`) : 'transparent',
+          }}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={wreath} width={px} height={px} alt="" />
+        </div>
+      ),
+      { width: size, height: size, headers: { 'Cache-Control': 'public, max-age=3600, s-maxage=3600' } },
+    );
   }
 
   // Android crops maskable icons to a circle/squircle within the central 80%.

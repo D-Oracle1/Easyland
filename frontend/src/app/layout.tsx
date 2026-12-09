@@ -45,12 +45,12 @@ export const metadata: Metadata = {
     // (/favicon.ico and /apple-touch-icon.png are rewritten to it too — see next.config.js)
     // `v` busts browsers' long-lived favicon cache when the icon changes.
     icon: [
-      { url: '/api/app-icon?size=32&rounded=1&v=2', sizes: '32x32', type: 'image/png' },
-      { url: '/api/app-icon?size=192&rounded=1&v=2', sizes: '192x192', type: 'image/png' },
+      { url: '/api/app-icon?size=32&rounded=1&v=3', sizes: '32x32', type: 'image/png' },
+      { url: '/api/app-icon?size=192&rounded=1&v=3', sizes: '192x192', type: 'image/png' },
     ],
-    shortcut: [{ url: '/api/app-icon?size=32&rounded=1&v=2' }],
+    shortcut: [{ url: '/api/app-icon?size=32&rounded=1&v=3' }],
     apple: [
-      { url: '/api/app-icon?size=180&v=7', sizes: '180x180', type: 'image/png' },
+      { url: '/api/app-icon?size=180&v=8', sizes: '180x180', type: 'image/png' },
     ],
   },
   other: {

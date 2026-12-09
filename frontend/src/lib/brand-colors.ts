@@ -19,4 +19,14 @@ export const LAUNCH_LOGO_PX = Math.round(LAUNCH_ICON_DP * MASKABLE_LOGO_RATIO);
 /** The small rounded-square tile the splash settles on. */
 export const LAUNCH_TILE_PX = 80;
 /** Versioned so browsers and Android refetch icons when they change. */
-export const ICON_VERSION = 8;
+export const ICON_VERSION = 9;
+/** Festive season: wreath size inside the maskable icon (fits Android's 80% safe circle). */
+export const FESTIVE_MASKABLE_RATIO = 0.8;
+/** Festive season: wreath size on Android's launch screen. */
+export const FESTIVE_LAUNCH_LOGO_PX = Math.round(LAUNCH_ICON_DP * FESTIVE_MASKABLE_RATIO);
+/** Server-side season check in Nigerian time (servers run on UTC). */
+export function isFestiveNow(): boolean {
+  const lagos = new Date(Date.now() + 60 * 60 * 1000); // UTC+1, read with UTC getters
+  const m = lagos.getUTCMonth();
+  return m === 11 || (m === 0 && lagos.getUTCDate() <= 6);
+}

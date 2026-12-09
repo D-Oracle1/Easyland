@@ -13,7 +13,7 @@ import { isChristmasSeason } from '@/lib/season';
  * the tile itself is fetched same-origin and sized for crisp display.
  * `on` is kept for call-site compatibility — the tile works on both.
  */
-export const APP_ICON_TILE = '/api/app-icon?size=192&rounded=1&v=2';
+export const APP_ICON_TILE = '/api/app-icon?size=192&rounded=1&v=3';
 
 /** Festive wreath logo, shown instead of the tile from 1 Dec to 6 Jan. */
 const FESTIVE_LOGO = '/brand/festive-logo-128.webp';

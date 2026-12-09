@@ -2,12 +2,17 @@
 
 import { useEffect, useState } from 'react';
 import { isInstalledApp } from '@/lib/pwa';
-import { ICON_VERSION, LAUNCH_LOGO_PX, LAUNCH_TILE_PX, MASKABLE_BG } from '@/lib/brand-colors';
+import { FESTIVE_LAUNCH_LOGO_PX, ICON_VERSION, LAUNCH_LOGO_PX as PLAIN_LAUNCH_LOGO_PX, LAUNCH_TILE_PX, MASKABLE_BG } from '@/lib/brand-colors';
+import { isChristmasSeason } from '@/lib/season';
 
 /** The logo alone (no tile) — sized like Android's launch-screen logo. */
 const SPLASH_LOGO = `/api/app-icon?size=256&bare=1&v=${ICON_VERSION}`;
 /** Logo size inside the final tile (same 64% as the app tile). */
 const TILE_LOGO_PX = LAUNCH_TILE_PX * 0.64;
+/** Festive: the wreath starts at Android's launch size and settles slightly larger than the tile. */
+const FESTIVE = isChristmasSeason();
+const LAUNCH_LOGO_PX = FESTIVE ? FESTIVE_LAUNCH_LOGO_PX : PLAIN_LAUNCH_LOGO_PX;
+const END_LOGO_PX = FESTIVE ? LAUNCH_TILE_PX * 1.1 : TILE_LOGO_PX;
 
 /** Splash stays until this long after launch (navigation start) … */
 const HOLD_MS = 3600;
@@ -95,7 +100,7 @@ export function PWASplashScreen() {
               height: LAUNCH_LOGO_PX,
               marginLeft: -LAUNCH_LOGO_PX / 2,
               marginTop: -LAUNCH_LOGO_PX / 2,
-              '--logo-end': TILE_LOGO_PX / LAUNCH_LOGO_PX,
+              '--logo-end': END_LOGO_PX / LAUNCH_LOGO_PX,
             } as React.CSSProperties
           }
         />
