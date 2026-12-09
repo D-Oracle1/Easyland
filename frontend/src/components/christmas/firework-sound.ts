@@ -28,7 +28,7 @@ export function registerFestiveAudio(ctx: AudioContext) {
   limiter.attack.value = 0.002;
   limiter.release.value = 0.25;
   const level = ctx.createGain();
-  level.gain.value = 0.36;
+  level.gain.value = 0.14; // well under the carols (master 0.16): fireworks are the backdrop
   level.connect(limiter).connect(ctx.destination);
 
   // Outdoor slap-back: the bang bouncing off buildings, duller each time.
