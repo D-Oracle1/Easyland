@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { Music, VolumeX } from 'lucide-react';
 import { isChristmasSeason } from '@/lib/season';
+import { registerFestiveAudio } from './firework-sound';
 import { CAROLS, midiToFreq, parseChords, parseMelody, type Carol } from './carols';
 
 const PREF_KEY = 'xmas-carols';
@@ -298,6 +299,8 @@ export function CarolPlayer() {
       comp.connect(master).connect(ctx.destination);
       ctxRef.current = ctx;
       masterRef.current = makeHall(ctx, comp);
+      // fireworks share this context, so the same switch controls their sound
+      registerFestiveAudio(ctx);
     }
     await ctxRef.current.resume().catch(() => {});
     if (!startedRef.current) {
@@ -379,8 +382,8 @@ export function CarolPlayer() {
     <button
       type="button"
       onClick={toggle}
-      aria-label={playing ? 'Mute Christmas carols' : 'Play Christmas carols'}
-      title={playing && title ? `Now playing: ${title} — click to mute` : 'Play Christmas carols'}
+      aria-label={playing ? 'Mute carols and fireworks' : 'Play carols and fireworks sound'}
+      title={playing && title ? `Now playing: ${title} — click to mute carols and fireworks` : 'Play carols and fireworks sound'}
       className="fixed bottom-24 left-4 z-40 flex h-11 items-center gap-2 rounded-full bg-[#b91c1c] px-3.5 text-sm font-semibold text-white shadow-lg ring-2 ring-white/70 transition hover:bg-[#991b1b] md:bottom-6 md:left-6"
     >
       {playing ? <Music className="h-4 w-4 animate-pulse" /> : <VolumeX className="h-4 w-4" />}

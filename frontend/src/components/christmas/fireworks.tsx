@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { cn } from '@/lib/utils';
+import { playBurst, playLaunch } from './firework-sound';
 
 /** Firework colours as RGB, matched to real pyrotechnic salts. */
 const PALETTE: [number, number, number][] = [
@@ -115,6 +116,8 @@ export function Fireworks({ className }: { className?: string }) {
         vy, targetY, color, color2,
         shape: pick(SHAPES),
       });
+      // flight time to the burst ≈ |vy| / gravity frames at ~60 steps/s
+      playLaunch(x / width, (Math.abs(vy) / gravity / 60) * 0.85);
     };
 
     /** A random point on a sphere, projected — bursts look like real 3D shells. */
@@ -128,6 +131,8 @@ export function Fireworks({ className }: { className?: string }) {
     const explode = (r: Rocket) => {
       const S = scale;
       flashes.push({ x: r.x, y: r.y, r: rand(110, 170) * S, life: 1, color: r.color });
+      const big = r.shape === 'chrysanthemum' || r.shape === 'willow' ? 1.15 : r.shape === 'ring' ? 0.8 : 1;
+      playBurst(r.x / width, S * big * rand(0.85, 1.1), r.shape === 'crackle');
       const base = { trail: false, crackle: false, twinkle: false };
 
       switch (r.shape) {
@@ -343,10 +348,12 @@ export function Fireworks({ className }: { className?: string }) {
       ctx.lineCap = 'round';
 
       if (now >= nextLaunch) {
-        const volley = Math.random() < 0.22 ? Math.round(rand(3, 5)) : Math.random() < 0.4 ? 2 : 1;
+        // a near non-stop barrage, with an occasional finale-style rapid fire
+        const finale = Math.random() < 0.08;
+        const volley = finale ? Math.round(rand(6, 9)) : Math.random() < 0.3 ? Math.round(rand(3, 5)) : Math.random() < 0.5 ? 2 : 1;
         launch();
-        for (let v = 1; v < volley; v++) setTimeout(launch, v * rand(140, 320));
-        nextLaunch = now + rand(volley > 2 ? 1800 : 700, volley > 2 ? 2600 : 1500);
+        for (let v = 1; v < volley; v++) setTimeout(launch, v * (finale ? rand(90, 160) : rand(140, 300)));
+        nextLaunch = now + (finale ? rand(2200, 3000) : volley > 2 ? rand(1100, 1600) : rand(380, 800));
       }
 
       for (let k = 0; k < steps; k++) step();
