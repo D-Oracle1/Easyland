@@ -50,6 +50,7 @@ import { AwardModule } from './modules/award/award.module';
 
 // Raffle System
 import { RaffleModule } from './modules/raffle/raffle.module';
+import { DpModule } from './modules/dp/dp.module';
 import { SettingsModule } from './modules/settings/settings.module';
 
 // CMS & Gallery
@@ -240,6 +241,9 @@ import { MasterPlatformModule } from './modules/master-platform/master-platform.
 
     // Raffle System
     RaffleModule,
+
+    // DP Maker (easylandng.com/dp)
+    DpModule,
   ],
   providers: [
     {

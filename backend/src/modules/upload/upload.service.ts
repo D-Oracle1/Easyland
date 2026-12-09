@@ -28,6 +28,8 @@ const CLIENT_UPLOAD_RULES: Record<string, { types: string[]; maxBytes: number }>
   },
   cms: { types: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], maxBytes: 25 * 1024 * 1024 },
   properties: { types: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'], maxBytes: 25 * 1024 * 1024 },
+  // DP Maker banner frames (PNG for transparent photo windows)
+  dp: { types: ['image/jpeg', 'image/png', 'image/webp'], maxBytes: 15 * 1024 * 1024 },
 };
 
 const EXT_BY_TYPE: Record<string, string> = {

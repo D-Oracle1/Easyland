@@ -2561,3 +2561,71 @@ model PropertyTransfer {
   @@index([status])
   @@map("property_transfers")
 }
+// ============================================
+// DP MAKER (easylandng.com/dp)
+// Public creators publish banner frames; visitors add their photo + name and
+// download a DP. Photos never leave the visitor's browser — only the
+// participant's name / phone / email are stored (for marketing, with consent).
+// ============================================
+
+model DpCreator {
+  id                 String     @id @default(uuid())
+  name               String
+  email              String     @unique
+  phone              String?
+  passwordHash       String
+  isBlocked          Boolean    @default(false)
+  resetTokenHash     String?
+  resetTokenExpires  DateTime?
+  lastLoginAt        DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+  banners            DpBanner[]
+
+  @@map("dp_creators")
+}
+
+model DpBanner {
+  id           String          @id @default(uuid())
+  slug         String          @unique
+  creatorId    String
+  creator      DpCreator       @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  title        String
+  description  String?
+  category     String?
+  imageUrl     String
+  width        Int
+  height       Int
+  /// { photo: { x, y, size, shape, behind }, name: { x, y, size, color, font, bold, align, uppercase } } — positions/sizes are fractions of the image
+  layout       Json
+  isPublished  Boolean         @default(true)
+  /// Hidden by an Easyland admin (moderation)
+  isHidden     Boolean         @default(false)
+  views        Int             @default(0)
+  uses         Int             @default(0)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  participants DpParticipant[]
+
+  @@index([creatorId])
+  @@index([isPublished, isHidden, createdAt])
+  @@map("dp_banners")
+}
+
+model DpParticipant {
+  id               String    @id @default(uuid())
+  bannerId         String?
+  banner           DpBanner? @relation(fields: [bannerId], references: [id], onDelete: SetNull)
+  /// Copied so the record still makes sense if the banner is deleted
+  bannerTitle      String
+  name             String
+  phone            String
+  email            String
+  marketingConsent Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+
+  @@index([bannerId])
+  @@index([email])
+  @@index([createdAt])
+  @@map("dp_participants")
+}
