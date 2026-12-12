@@ -854,10 +854,7 @@ export default function PropertiesPage() {
                           )}
                         </div>
                       )}
-                      <div className="flex flex-wrap items-center justify-between gap-y-2 pt-3 border-t">
-                        <span className="text-sm text-muted-foreground">
-                          {property.realtor?.user ? `${property.realtor.user.firstName} ${property.realtor.user.lastName}` : 'Unassigned'}
-                        </span>
+                      <div className="flex flex-wrap items-center justify-end gap-y-2 pt-3 border-t">
                         <div className="flex gap-1">
                           <Button variant="ghost" size="sm" onClick={() => setDetailsProperty(property)}>
                             <ClipboardList className="w-3 h-3 mr-1" />
