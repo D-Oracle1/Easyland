@@ -11,6 +11,7 @@ import { propertyHref } from '@/lib/property-url';
 import { CATEGORY_TYPES, CATEGORY_LABELS, categoryOf, type PropertyCategory } from '@/lib/property-categories';
 import { isChristmasSeason } from '@/lib/season';
 import { Fireworks } from '@/components/christmas/fireworks';
+import { useFestiveSettings } from '@/lib/festive';
 
 type Listings = Record<PropertyCategory, { items: any[]; total: number }>;
 
@@ -88,6 +89,7 @@ export function HomeHero({
   // Client-only so server and client markup always match.
   const [festive, setFestive] = useState(false);
   useEffect(() => { setFestive(isChristmasSeason()); }, []);
+  const { settings: festiveSettings } = useFestiveSettings();
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const start = useCallback(() => {
     if (images.length <= 1) return;
@@ -155,7 +157,7 @@ export function HomeHero({
           <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
 
           {/* Festive season: fireworks over the photo, under the headline */}
-          {festive && (
+          {festive && festiveSettings.fireworksEnabled && (
             <>
               {/* a dusk sky so the fireworks glow like they would at night */}
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#060b24]/70 via-[#0a1033]/35 to-transparent" />

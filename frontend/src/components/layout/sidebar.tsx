@@ -49,6 +49,7 @@ import {
   Ticket,
   Target,
   Sparkles,
+  TreePine,
 } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { TierAvatar } from '@/components/tier/tier-badge';
@@ -232,6 +233,7 @@ const groupedNavigationConfig: Record<string, NavSection[]> = {
         { name: 'Events', href: '/dashboard/admin/events', icon: CalendarDays },
         { name: 'Raffle', href: '/dashboard/admin/raffle', icon: Ticket },
         { name: 'DP Maker', href: '/dashboard/admin/dp', icon: Sparkles },
+        { name: 'Christmas', href: '/dashboard/admin/christmas', icon: TreePine },
         { name: 'Channels', href: '/dashboard/admin/channels', icon: Hash, moduleKey: 'channels' },
         { name: 'Chat', href: '/dashboard/admin/chat', icon: MessageSquare, moduleKey: 'chat' },
         { name: 'Support Chats', href: '/dashboard/admin/support', icon: Headphones, moduleKey: 'support' },

@@ -349,11 +349,16 @@ export function Fireworks({ className }: { className?: string }) {
 
       if (now >= nextLaunch) {
         // a near non-stop barrage, with an occasional finale-style rapid fire
-        const finale = Math.random() < 0.08;
-        const volley = finale ? Math.round(rand(6, 9)) : Math.random() < 0.3 ? Math.round(rand(3, 5)) : Math.random() < 0.5 ? 2 : 1;
+        // phones / low-end: the calmer pace (the barrage stutters there)
+        const finale = !lowEnd && Math.random() < 0.08;
+        const volley = finale ? Math.round(rand(6, 9))
+          : Math.random() < (lowEnd ? 0.2 : 0.3) ? Math.round(rand(3, lowEnd ? 4 : 5))
+          : Math.random() < 0.5 ? 2 : 1;
         launch();
         for (let v = 1; v < volley; v++) setTimeout(launch, v * (finale ? rand(90, 160) : rand(140, 300)));
-        nextLaunch = now + (finale ? rand(2200, 3000) : volley > 2 ? rand(1100, 1600) : rand(380, 800));
+        nextLaunch = now + (finale ? rand(2200, 3000)
+          : lowEnd ? rand(volley > 2 ? 1800 : 800, volley > 2 ? 2600 : 1500)
+          : volley > 2 ? rand(1100, 1600) : rand(380, 800));
       }
 
       for (let k = 0; k < steps; k++) step();

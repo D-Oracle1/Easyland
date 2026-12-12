@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { Music, VolumeX } from 'lucide-react';
 import { isChristmasSeason } from '@/lib/season';
-import { registerFestiveAudio } from './firework-sound';
+import { useFestiveSettings } from '@/lib/festive';
+import { registerFestiveAudio, setFireworkSound } from './firework-sound';
 import { CAROLS, midiToFreq, parseChords, parseMelody, type Carol } from './carols';
 
 const PREF_KEY = 'xmas-carols';
@@ -24,8 +25,9 @@ function shuffled<T>(list: T[]): T[] {
 }
 
 /** A concert-hall reverb from a generated impulse response (no audio files). */
-function makeHall(ctx: AudioContext, out: AudioNode): AudioNode {
-  const seconds = 2.6;
+function makeHall(ctx: AudioContext, out: AudioNode, lite: boolean): AudioNode {
+  // phones: a shorter hall is far cheaper to run and avoids audio dropouts
+  const seconds = lite ? 1.6 : 2.6;
   const len = Math.floor(ctx.sampleRate * seconds);
   const ir = ctx.createBuffer(2, len, ctx.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
@@ -253,6 +255,11 @@ export function CarolPlayer() {
   const [enabled, setEnabled] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [title, setTitle] = useState('');
+  const { settings: fest } = useFestiveSettings();
+  const carolsOn = fest.carolsEnabled && fest.carolsVolume > 0;
+  const fireworksSoundOn = fest.fireworksEnabled && fest.fireworksSoundEnabled && fest.fireworksVolume > 0;
+  const carolsOnRef = useRef(carolsOn);
+  const volumeRef = useRef<GainNode | null>(null);
 
   const ctxRef = useRef<AudioContext | null>(null);
   const masterRef = useRef<AudioNode | null>(null);
@@ -262,7 +269,27 @@ export function CarolPlayer() {
   const queueRef = useRef<Carol[]>([]);
   const startedRef = useRef(false);
 
-  const active = season && isPublicPath(pathname);
+  // The button is the sound switch for carols and fireworks: hide it when an
+  // admin has turned both off.
+  const active = season && isPublicPath(pathname) && (carolsOn || fireworksSoundOn);
+
+  // Apply admin changes live: carols volume / on-off, fireworks sound.
+  useEffect(() => {
+    carolsOnRef.current = carolsOn;
+    const ctx = ctxRef.current;
+    const vol = volumeRef.current;
+    if (ctx && vol) vol.gain.setTargetAtTime(carolsOn ? (MASTER_VOLUME * fest.carolsVolume) / 100 : 0, ctx.currentTime, 0.08);
+    if (!carolsOn) {
+      // drop what's queued; the next carol starts fresh if they come back on
+      eventsRef.current = [];
+      nextAtRef.current = 0;
+    }
+  }, [carolsOn, fest.carolsVolume]);
+  useEffect(() => {
+    setFireworkSound(fireworksSoundOn, fest.fireworksVolume);
+  }, [fireworksSoundOn, fest.fireworksVolume]);
+  const carolVolumeRef = useRef(fest.carolsVolume);
+  carolVolumeRef.current = fest.carolsVolume;
 
   useEffect(() => {
     try {
@@ -289,18 +316,32 @@ export function CarolPlayer() {
     if (!ctxRef.current) {
       const Ctx = window.AudioContext || (window as any).webkitAudioContext;
       if (!Ctx) return;
-      const ctx: AudioContext = new Ctx();
+      // Phones and low-core devices get a lighter mix so the audio thread keeps up.
+      const lite = window.matchMedia('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 4) <= 4;
+      // 'playback' = larger audio buffers: no crackle from dropouts on phones
+      // (timing is scheduled ahead anyway, so the extra latency doesn't matter)
+      let ctx: AudioContext;
+      try { ctx = new Ctx({ latencyHint: 'playback' }); } catch { ctx = new Ctx(); }
+      // One final limiter for everything (carols + fireworks) so the sum never clips.
+      const final = ctx.createDynamicsCompressor();
+      final.threshold.value = -6;
+      final.knee.value = 4;
+      final.ratio.value = 20;
+      final.attack.value = 0.003;
+      final.release.value = 0.2;
+      final.connect(ctx.destination);
       // gentle compression keeps the mix even and quiet in the background
       const comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -18;
       comp.ratio.value = 3;
       const master = ctx.createGain();
-      master.gain.value = MASTER_VOLUME;
-      comp.connect(master).connect(ctx.destination);
+      master.gain.value = carolsOnRef.current ? (MASTER_VOLUME * carolVolumeRef.current) / 100 : 0;
+      comp.connect(master).connect(final);
+      volumeRef.current = master;
       ctxRef.current = ctx;
-      masterRef.current = makeHall(ctx, comp);
+      masterRef.current = makeHall(ctx, comp, lite);
       // fireworks share this context, so the same switch controls their sound
-      registerFestiveAudio(ctx);
+      registerFestiveAudio(ctx, final, lite);
     }
     await ctxRef.current.resume().catch(() => {});
     if (!startedRef.current) {
@@ -310,6 +351,7 @@ export function CarolPlayer() {
       const tick = () => {
         const ctx = ctxRef.current;
         if (!ctx || ctx.state !== 'running') return;
+        if (!carolsOnRef.current) return; // admin turned carols off
         if (ctx.currentTime >= nextAtRef.current - 1.5) playNext();
         // build the notes due in the next 2 s
         const due = ctx.currentTime + 2;
@@ -387,7 +429,7 @@ export function CarolPlayer() {
       className="fixed bottom-24 left-4 z-40 flex h-11 items-center gap-2 rounded-full bg-[#b91c1c] px-3.5 text-sm font-semibold text-white shadow-lg ring-2 ring-white/70 transition hover:bg-[#991b1b] md:bottom-6 md:left-6"
     >
       {playing ? <Music className="h-4 w-4 animate-pulse" /> : <VolumeX className="h-4 w-4" />}
-      <span className="hidden sm:inline">{playing ? 'Carols on' : 'Carols off'}</span>
+      <span className="hidden sm:inline">{carolsOn ? (playing ? 'Carols on' : 'Carols off') : (playing ? 'Sound on' : 'Sound off')}</span>
     </button>
   );
 }

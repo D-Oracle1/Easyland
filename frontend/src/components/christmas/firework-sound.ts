@@ -15,21 +15,40 @@ interface Bus {
   echo: AudioNode;  // send into the slap-back echo
   noise: AudioBuffer;
   crackles: AudioBuffer[];
+  lite: boolean;    // phones: fewer, simpler voices
+}
+
+/** End times of sounding bursts/whistles, to cap how many play at once. */
+const voices: number[] = [];
+function takeVoice(b: Bus, until: number): boolean {
+  const now = b.ctx.currentTime;
+  for (let i = voices.length - 1; i >= 0; i--) if (voices[i] <= now) voices.splice(i, 1);
+  if (voices.length >= (b.lite ? 4 : 10)) return false;
+  voices.push(until);
+  return true;
 }
 
 let bus: Bus | null = null;
+let levelNode: GainNode | null = null;
+
+const BASE_LEVEL = 0.14; // well under the carols (master 0.16): fireworks are the backdrop
+/** Admin setting (Dashboard → Christmas): on/off and % of the default level. */
+let soundOn = true;
+let volumePct = 100;
+
+export function setFireworkSound(enabled: boolean, volume: number) {
+  soundOn = enabled && volume > 0;
+  volumePct = Math.max(0, Math.min(150, volume));
+  if (levelNode && bus) levelNode.gain.setTargetAtTime(soundOn ? (BASE_LEVEL * volumePct) / 100 : 0, bus.ctx.currentTime, 0.05);
+}
 
 /** Called by the carol player when its audio context is created. */
-export function registerFestiveAudio(ctx: AudioContext) {
+export function registerFestiveAudio(ctx: AudioContext, destination: AudioNode, lite: boolean) {
   if (bus?.ctx === ctx) return;
-  const limiter = ctx.createDynamicsCompressor();
-  limiter.threshold.value = -10;
-  limiter.ratio.value = 12;
-  limiter.attack.value = 0.002;
-  limiter.release.value = 0.25;
   const level = ctx.createGain();
-  level.gain.value = 0.14; // well under the carols (master 0.16): fireworks are the backdrop
-  level.connect(limiter).connect(ctx.destination);
+  level.gain.value = soundOn ? (BASE_LEVEL * volumePct) / 100 : 0;
+  levelNode = level;
+  level.connect(destination); // the shared final limiter
 
   // Outdoor slap-back: the bang bouncing off buildings, duller each time.
   const echoIn = ctx.createGain();
@@ -44,7 +63,7 @@ export function registerFestiveAudio(ctx: AudioContext) {
   echoIn.connect(delay).connect(tone).connect(fb).connect(delay);
   tone.connect(level);
 
-  bus = { ctx, out: level, echo: echoIn, noise: makeNoise(ctx), crackles: [0, 1, 2].map(() => makeCrackle(ctx)) };
+  bus = { ctx, out: level, echo: echoIn, noise: makeNoise(ctx), crackles: [0, 1, 2].map(() => makeCrackle(ctx)), lite };
 }
 
 function makeNoise(ctx: AudioContext): AudioBuffer {
@@ -72,7 +91,7 @@ function makeCrackle(ctx: AudioContext): AudioBuffer {
 }
 
 function ready(): Bus | null {
-  return bus && bus.ctx.state === 'running' ? bus : null;
+  return soundOn && bus && bus.ctx.state === 'running' ? bus : null;
 }
 
 /** Stereo position from the shell's x (0 = left edge, 1 = right edge). */
@@ -116,7 +135,7 @@ export function playLaunch(pan: number, flightS: number) {
   src.start(t, offset);
   src.stop(t + dur + 0.05);
 
-  if (Math.random() < 0.8) {
+  if (Math.random() < (b.lite ? 0.5 : 0.8) && takeVoice(b, t + dur)) {
     // "pheeeew": a breathy tone gliding up, each rocket a slightly different pitch
     const f0 = 1100 + Math.random() * 500;
     const f1 = f0 * (2.1 + Math.random() * 0.5);
@@ -153,12 +172,17 @@ export function playLaunch(pan: number, flightS: number) {
     wg.gain.setValueAtTime(0.075, end - 0.18);
     wg.gain.exponentialRampToValueAtTime(0.0001, end);
     osc.connect(wg);
-    harm.connect(hg).connect(wg);
-    air.src.connect(band).connect(ag).connect(wg);
     wg.connect(dest);
-    for (const o of [osc, harm, vib]) { o.start(t); o.stop(end + 0.05); }
-    air.src.start(t, air.offset);
-    air.src.stop(end + 0.05);
+    const parts = [osc, vib];
+    if (!b.lite) {
+      // desktop: add the edge and the breath (phones: plain whistle, much cheaper)
+      harm.connect(hg).connect(wg);
+      air.src.connect(band).connect(ag).connect(wg);
+      parts.push(harm);
+      air.src.start(t, air.offset);
+      air.src.stop(end + 0.05);
+    }
+    for (const o of parts) { o.start(t); o.stop(end + 0.05); }
   }
 }
 
@@ -174,6 +198,7 @@ export function playBurst(pan: number, size: number, crackle: boolean) {
   const t = ctx.currentTime + 0.03 + Math.random() * 0.04; // close by: almost no delay
   const dest = panned(b, pan);
   const loud = Math.min(1.2, Math.max(0.5, size));
+  if (!takeVoice(b, t + 0.8)) return; // too many at once: skip this one's sound
 
   // 1. the crack: a very fast, bright, wide-band snap
   const crack = noiseSource(b);
@@ -186,7 +211,7 @@ export function playBurst(pan: number, size: number, crackle: boolean) {
   cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
   crack.src.connect(hp).connect(cg);
   cg.connect(dest);
-  cg.connect(b.echo);
+  if (!b.lite) cg.connect(b.echo);
   crack.src.start(t, crack.offset);
   crack.src.stop(t + 0.1);
 
@@ -202,7 +227,7 @@ export function playBurst(pan: number, size: number, crackle: boolean) {
   bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.45 + 0.25 * loud);
   body.src.connect(lp).connect(bg);
   bg.connect(dest);
-  bg.connect(b.echo);
+  if (!b.lite) bg.connect(b.echo);
   body.src.start(t, body.offset);
   body.src.stop(t + 0.8);
 
@@ -220,8 +245,8 @@ export function playBurst(pan: number, size: number, crackle: boolean) {
   osc.stop(t + 0.35);
 
   // 4. sizzling crackle as the stars burn out — on most shells
-  if (crackle || Math.random() < 0.75) {
-    const layers = crackle ? 2 : 1;
+  if (crackle || Math.random() < (b.lite ? 0.45 : 0.75)) {
+    const layers = crackle && !b.lite ? 2 : 1;
     for (let k = 0; k < layers; k++) {
       const cs = ctx.createBufferSource();
       cs.buffer = b.crackles[Math.floor(Math.random() * b.crackles.length)];

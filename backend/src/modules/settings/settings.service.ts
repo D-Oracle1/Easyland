@@ -17,6 +17,23 @@ const DEFAULT_TAX_RATES = {
   stampDuty: 0.005,
 };
 
+/** Christmas features on the public site. Volumes are percent of the default mix. */
+export interface FestiveSettings {
+  carolsEnabled: boolean;
+  carolsVolume: number; // 0–150
+  fireworksEnabled: boolean; // the animation over the home hero
+  fireworksSoundEnabled: boolean;
+  fireworksVolume: number; // 0–150
+}
+
+export const DEFAULT_FESTIVE: FestiveSettings = {
+  carolsEnabled: true,
+  carolsVolume: 100,
+  fireworksEnabled: true,
+  fireworksSoundEnabled: true,
+  fireworksVolume: 100,
+};
+
 @Injectable()
 export class SettingsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -152,6 +169,34 @@ export class SettingsService {
     if (settings.taxRate !== undefined) updates.push(this.upsertSetting('payroll_taxRate', settings.taxRate));
     await Promise.all(updates);
     return this.getPayrollSettings();
+  }
+
+  // ============ Festive (Christmas) ============
+
+  async getFestiveSettings(): Promise<FestiveSettings> {
+    const val = await this.getSetting('festive');
+    return this.cleanFestive({ ...DEFAULT_FESTIVE, ...(val && typeof val === 'object' ? val : {}) });
+  }
+
+  async updateFestiveSettings(patch: Partial<FestiveSettings>): Promise<FestiveSettings> {
+    const merged = this.cleanFestive({ ...(await this.getFestiveSettings()), ...(patch && typeof patch === 'object' ? patch : {}) });
+    await this.upsertSetting('festive', merged);
+    return merged;
+  }
+
+  private cleanFestive(v: any): FestiveSettings {
+    const vol = (n: any, d: number) => {
+      const x = Number(n);
+      return Number.isFinite(x) ? Math.round(Math.min(150, Math.max(0, x))) : d;
+    };
+    const bool = (b: any, d: boolean) => (typeof b === 'boolean' ? b : d);
+    return {
+      carolsEnabled: bool(v.carolsEnabled, DEFAULT_FESTIVE.carolsEnabled),
+      carolsVolume: vol(v.carolsVolume, DEFAULT_FESTIVE.carolsVolume),
+      fireworksEnabled: bool(v.fireworksEnabled, DEFAULT_FESTIVE.fireworksEnabled),
+      fireworksSoundEnabled: bool(v.fireworksSoundEnabled, DEFAULT_FESTIVE.fireworksSoundEnabled),
+      fireworksVolume: vol(v.fireworksVolume, DEFAULT_FESTIVE.fireworksVolume),
+    };
   }
 
   // ============ Notification Preferences ============
